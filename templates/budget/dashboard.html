@@ -657,7 +657,7 @@
     <div class="grid grid-cols-1 {% if expense_type == 'main' %}lg:grid-cols-2{% endif %} gap-6 mb-8">
         <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
             <h3 class="text-lg font-semibold text-gray-900 mb-2">{% if expense_type == 'sub' %}Add Actual Money to a Sub-Balance{% else %}Add Daily Expense{% endif %}</h3>
-            <p class="text-sm text-gray-500 mb-4">{% if expense_type == 'sub' %}Each row records a category, amount, date, and optional note. Choose a Sub-Balance and either select an existing category or enter a new category name; dates default to today and must fall within its Main Balance month.{% else %}Each row records a category, amount, date, and optional note. Either select an existing category or enter a new category name. Dates default to today and must match the selected Main Balance month and category period.{% endif %}</p>
+            <p class="text-sm text-gray-500 mb-4">{% if expense_type == 'sub' %}Each row records a category, amount, date, and optional note. Choose a Sub-Balance and either select an existing category or enter a new category name. Dates are not restricted to the selected Main Balance month.{% else %}Each row records a category, amount, date, and optional note. Either select an existing category or enter a new category name. Dates are not restricted to the selected Main Balance month.{% endif %}</p>
             <form method="post" class="js-loading-submit">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="add_expense">
@@ -1216,7 +1216,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const monthSelect = document.getElementById('expense-budget-month');
     const subBalanceSelect = document.getElementById('expense-sub-balance');
     const categorySelect = document.getElementById('expense-category');
-    const dateInput = document.getElementById('expense-date');
     const categoryLoadErrors = document.querySelectorAll('.expense-category-load-error');
     const expenseTypeInput = document.querySelector('input[name="expense_type"]');
     const manageSubBalanceCategories = document.getElementById('manage-sub-balance-categories');
@@ -1224,26 +1223,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     if (monthSelect && categorySelect) {
         let categories = [];
-        const monthDateBounds = expenseSelectorRecords.reduce((bounds, record) => {
-            bounds[String(record.id)] = {
-                min: `${record.year}-${String(record.month).padStart(2, '0')}-01`,
-                max: `${record.year}-${String(record.month).padStart(2, '0')}-${new Date(record.year, record.month, 0).getDate()}`
-            };
-            return bounds;
-        }, {});
-
-        function applyExpenseDateBounds() {
-            if (!dateInput) return;
-            const bounds = monthDateBounds[String(monthSelect.value)];
-            if (bounds) {
-                dateInput.min = bounds.min;
-                dateInput.max = bounds.max;
-            } else {
-                dateInput.removeAttribute('min');
-                dateInput.removeAttribute('max');
-            }
-        }
-
         const expenseCategoryMonth = document.getElementById('expense-category-budget-month');
         const expenseCategorySubBalance = document.getElementById('expense-category-sub-balance');
 
@@ -1357,7 +1336,6 @@ document.addEventListener('DOMContentLoaded', function() {
         }
 
         monthSelect.addEventListener('change', () => {
-            applyExpenseDateBounds();
             loadCategories(monthSelect.value);
         });
         if (subBalanceSelect) {
@@ -1373,7 +1351,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             });
         }
-        applyExpenseDateBounds();
         if (monthSelect.value) loadCategories(monthSelect.value);
     }
 
@@ -1509,13 +1486,6 @@ document.addEventListener('DOMContentLoaded', function() {
             });
             expenseEditorId.value = this.dataset.expenseId;
             expenseEditorDate.value = this.dataset.date;
-            const expenseEditorMonthRecord = expenseSelectorRecords.find(record =>
-                String(record.id) === String(expenseEditorMonth.value)
-            );
-            if (expenseEditorMonthRecord) {
-                expenseEditorDate.min = `${expenseEditorMonthRecord.year}-${String(expenseEditorMonthRecord.month).padStart(2, '0')}-01`;
-                expenseEditorDate.max = `${expenseEditorMonthRecord.year}-${String(expenseEditorMonthRecord.month).padStart(2, '0')}-${new Date(expenseEditorMonthRecord.year, expenseEditorMonthRecord.month, 0).getDate()}`;
-            }
             expenseEditorAmount.value = this.dataset.amount;
             expenseEditorNote.value = this.dataset.note || '';
         });
@@ -1584,10 +1554,6 @@ document.addEventListener('DOMContentLoaded', function() {
                     ? expenseSelectorRecords.find(record => String(record.id) === String(selectedMonthId))
                     : null;
                 if (selectedMonthRecord) {
-                    const minDate = `${selectedMonthRecord.year}-${String(selectedMonthRecord.month).padStart(2, '0')}-01`;
-                    const maxDate = `${selectedMonthRecord.year}-${String(selectedMonthRecord.month).padStart(2, '0')}-${new Date(selectedMonthRecord.year, selectedMonthRecord.month, 0).getDate()}`;
-                    expenseDate.min = minDate;
-                    expenseDate.max = maxDate;
                     const firstDay = today.getFullYear() === selectedMonthRecord.year &&
                         today.getMonth() + 1 === selectedMonthRecord.month
                         ? today

@@ -755,7 +755,28 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
         self.assertIn("Sub email transaction", html_content)
         self.assertIn("Combined Actual Spending", mail.outbox[0].body)
 
-    def test_sub_balance_transaction_requires_owned_category_and_parent_month(self):
+    def test_daily_expense_form_accepts_dates_outside_selected_month(self):
+        from budget.forms import DailyExpenseForm
+
+        category = self.budget_month.categories.get(period_index=1)
+        form = DailyExpenseForm(
+            {
+                "budget_month": self.budget_month.id,
+                "category": category.id,
+                "expense_date": "2031-12-31",
+                "amount": "100",
+                "note": "out of month",
+            },
+            month_qs=BudgetMonth.objects.filter(user=self.user),
+            category_qs=BudgetCategory.objects.filter(budget_month=self.budget_month),
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["expense_date"], date(2031, 12, 31))
+        self.assertNotIn("min", form.fields["expense_date"].widget.attrs)
+        self.assertNotIn("max", form.fields["expense_date"].widget.attrs)
+
+    def test_sub_balance_transaction_accepts_date_outside_parent_month(self):
         from budget.forms import SubBalanceCategoryForm, SubBalanceTransactionForm
 
         sub = SubBalance.objects.create(budget_month=self.budget_month, name="Week 1")
@@ -768,8 +789,8 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
             {"category": category.id, "expense_date": "2026-09-01", "amount": "100", "note": "wrong month"},
             sub_balance=sub,
         )
-        self.assertFalse(form.is_valid())
-        self.assertIn("expense_date", form.errors)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.save().expense_date, date(2026, 9, 1))
 
     def test_sub_balance_delete_without_history_is_safe(self):
         sub = SubBalance.objects.create(

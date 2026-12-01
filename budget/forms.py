@@ -812,11 +812,8 @@ class SubBalanceTransactionForm(forms.ModelForm):
     def clean(self):
         cleaned = super().clean()
         category, expense_date, amount = (cleaned.get("category"), cleaned.get("expense_date"), cleaned.get("amount"))
-        month = self.sub_balance.budget_month
         if category and category.sub_balance_id != self.sub_balance.id:
             self.add_error("category", "Select a category belonging to this Sub Balance.")
-        if expense_date and (expense_date.year, expense_date.month) != (month.year, month.month):
-            self.add_error("expense_date", "Transaction date must fall within the parent Main Balance month.")
         if amount is not None and amount <= 0:
             self.add_error("amount", "Transaction amount must be greater than zero.")
         return cleaned
@@ -1354,18 +1351,6 @@ class DailyExpenseForm(forms.ModelForm):
                 **category_filters
             ).order_by("period_index", "id")
 
-            selected_month = self.fields["budget_month"].queryset.filter(
-                pk=month_id
-            ).first()
-            if selected_month:
-                last_day = monthrange(selected_month.year, selected_month.month)[1]
-                self.fields["expense_date"].widget.attrs["min"] = (
-                    f"{selected_month.year:04d}-{selected_month.month:02d}-01"
-                )
-                self.fields["expense_date"].widget.attrs["max"] = (
-                    f"{selected_month.year:04d}-{selected_month.month:02d}-{last_day:02d}"
-                )
-
     def clean(self):
         cleaned = super().clean()
         budget_month = cleaned.get("budget_month")
@@ -1421,16 +1406,6 @@ class DailyExpenseForm(forms.ModelForm):
                 self.add_error(
                     None,
                     "Budget Month, Main Balance, and Wallet Group must match.",
-                )
-
-        if category and expense_date and category.period_index is not None:
-            expected_index = period_index_for_day(expense_date.day)
-            if category.period_index != expected_index:
-                self.add_error(
-                    "category",
-                    f"Date {expense_date} belongs to "
-                    f"'{PERIOD_DEFINITIONS[expected_index - 1].name}', "
-                    f"not '{category.name}'.",
                 )
 
         return cleaned
