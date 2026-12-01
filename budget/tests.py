@@ -1357,7 +1357,12 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
             reverse("budget:dashboard"),
             {"tab": "expenses", "expense_type": "main"},
         )
-        self.assertContains(page, f'value="{timezone.localdate().isoformat()}"')
+        today = timezone.localdate()
+        if today.year == 2026 and today.month == 8:
+            expected_date = today
+        else:
+            expected_date = date(2026, 8, 1)
+        self.assertContains(page, f'value="{expected_date.isoformat()}"')
         self.assertNotContains(page, "Create a custom category")
         self.assertContains(page, 'id="add-daily-expense-row"')
 
@@ -1386,6 +1391,28 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
         self.assertEqual(second.expense_date.isoformat(), "2026-08-06")
         self.assertEqual(second.amount, Decimal("2500"))
         self.assertIsNone(second.note)
+
+    def test_additional_expense_accepts_manual_category_without_dropdown_value(self):
+        response = self.client.post(
+            f"{reverse('budget:dashboard')}?tab=expenses&expense_type=main",
+            {
+                "action": "add_expense",
+                "expense_type": "main",
+                "budget_month": self.budget_month.id,
+                "budget_period_choice": "2026-08",
+                "main_balance_choice": "name:",
+                "wallet_group_choice": str(self.balance.id),
+                "category_name": ["Transport"],
+                "amount": ["2500"],
+                "expense_date": ["2026-08-06"],
+                "note": ["Bus"],
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        expense = DailyExpense.objects.get(note="Bus")
+        self.assertEqual(expense.category.name, "Transport")
+        self.assertEqual(expense.amount, Decimal("2500"))
 
     def test_dashboard_records_actual_money_for_selected_sub_balance(self):
         sub_balance = SubBalance.objects.create(

@@ -1,7 +1,7 @@
 """Views for Pocket Money Management System."""
 
 import logging
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import urlencode
 
@@ -1741,6 +1741,8 @@ def dashboard(request):
         expense_selector_records.append(
             {
                 "id": budget_month.id,
+                "year": budget_month.year,
+                "month": budget_month.month,
                 "period": period_key,
                 "main_balance": f"name:{budget_month.name}",
                 "main_balance_label": budget_month.name or "Unnamed Main Balance",
@@ -1839,7 +1841,21 @@ def dashboard(request):
         expense_initial["budget_period_choice"] = selected_expense_period
         expense_initial["main_balance_choice"] = selected_main_balance_key
         expense_initial["wallet_group_choice"] = selected_wallet_group_key
-    expense_initial["expense_date"] = timezone.localdate()
+    today = timezone.localdate()
+    if (
+        selected_expense_month
+        and (
+            selected_expense_month.year != today.year
+            or selected_expense_month.month != today.month
+        )
+    ):
+        expense_initial["expense_date"] = date(
+            selected_expense_month.year,
+            selected_expense_month.month,
+            1,
+        )
+    else:
+        expense_initial["expense_date"] = today
     if selected_sub_balance:
         expense_initial["sub_balance"] = selected_sub_balance
     category_initial = {}
@@ -2281,12 +2297,20 @@ def dashboard(request):
             amount_values = request.POST.getlist("amount")
             date_values = request.POST.getlist("expense_date")
             note_values = request.POST.getlist("note")
-            if len(date_values) == 1 and len(category_values) > 1:
-                date_values *= len(category_values)
-            if len(note_values) == 1 and len(category_values) > 1:
-                note_values *= len(category_values)
-            date_values.extend([""] * (len(category_values) - len(date_values)))
-            note_values.extend([""] * (len(category_values) - len(note_values)))
+            row_count = max(
+                len(category_values),
+                len(category_names),
+                len(amount_values),
+            )
+            category_values.extend([""] * (row_count - len(category_values)))
+            category_names.extend([""] * (row_count - len(category_names)))
+            amount_values.extend([""] * (row_count - len(amount_values)))
+            if len(date_values) == 1 and row_count > 1:
+                date_values *= row_count
+            if len(note_values) == 1 and row_count > 1:
+                note_values *= row_count
+            date_values.extend([""] * (row_count - len(date_values)))
+            note_values.extend([""] * (row_count - len(note_values)))
             shared_data = request.POST.copy()
             shared_data.pop("category", None)
             shared_data.pop("category_name", None)
@@ -2327,7 +2351,21 @@ def dashboard(request):
                     if expense_date_value.strip():
                         row_data["expense_date"] = expense_date_value
                     else:
-                        row_data["expense_date"] = timezone.localdate().isoformat()
+                        month_for_row = month_qs.filter(pk=month_id).first()
+                        if month_for_row:
+                            row_date = timezone.localdate()
+                            if (
+                                row_date.year != month_for_row.year
+                                or row_date.month != month_for_row.month
+                            ):
+                                row_date = date(
+                                    month_for_row.year,
+                                    month_for_row.month,
+                                    1,
+                                )
+                            row_data["expense_date"] = row_date.isoformat()
+                        else:
+                            row_data["expense_date"] = timezone.localdate().isoformat()
                     row_data["note"] = note_value
                     row_form = DailyExpenseForm(row_data, **expense_form_options, sub_balance_required=expense_type == "sub")
                     row_form.fields["expense_date"].required = False

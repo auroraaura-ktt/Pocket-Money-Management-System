@@ -1306,6 +1306,7 @@ class DailyExpenseForm(forms.ModelForm):
         self.fields["sub_balance"].empty_label = "Select a Sub-Balance..."
         self.fields["category"].queryset = BudgetCategory.objects.none()
         self.fields["category"].empty_label = "Select category..."
+        self.fields["category"].required = False
 
         month_id = None
         if self.is_bound and self.data.get("budget_month"):
@@ -1313,7 +1314,12 @@ class DailyExpenseForm(forms.ModelForm):
         elif not self.is_bound and self.instance.pk:
             month_id = self.instance.budget_month_id
         elif self.initial.get("budget_month"):
-            month_id = self.initial["budget_month"]
+            initial_month = self.initial["budget_month"]
+            month_id = (
+                initial_month.pk
+                if hasattr(initial_month, "pk")
+                else _primary_key_or_none(initial_month)
+            )
 
         sub_balance_id = None
         if self.is_bound:
@@ -1348,6 +1354,18 @@ class DailyExpenseForm(forms.ModelForm):
                 **category_filters
             ).order_by("period_index", "id")
 
+            selected_month = self.fields["budget_month"].queryset.filter(
+                pk=month_id
+            ).first()
+            if selected_month:
+                last_day = monthrange(selected_month.year, selected_month.month)[1]
+                self.fields["expense_date"].widget.attrs["min"] = (
+                    f"{selected_month.year:04d}-{selected_month.month:02d}-01"
+                )
+                self.fields["expense_date"].widget.attrs["max"] = (
+                    f"{selected_month.year:04d}-{selected_month.month:02d}-{last_day:02d}"
+                )
+
     def clean(self):
         cleaned = super().clean()
         budget_month = cleaned.get("budget_month")
@@ -1355,6 +1373,12 @@ class DailyExpenseForm(forms.ModelForm):
         category = cleaned.get("category")
         expense_date = cleaned.get("expense_date")
         amount = cleaned.get("amount")
+
+        if not category:
+            self.add_error(
+                "category",
+                "Select an existing category or enter a category name.",
+            )
 
         if sub_balance and budget_month and sub_balance.budget_month_id != budget_month.id:
             self.add_error(
@@ -1378,16 +1402,6 @@ class DailyExpenseForm(forms.ModelForm):
                 "category",
                 "Sub-Balance categories cannot be used for Main Balance spending.",
             )
-
-        if budget_month and expense_date:
-            if (
-                expense_date.year != budget_month.year
-                or expense_date.month != budget_month.month
-            ):
-                self.add_error(
-                    "expense_date",
-                    "Expense date must fall within the selected budget month.",
-                )
 
         if amount is not None and amount <= 0:
             self.add_error("amount", "Expense amount must be greater than zero.")
