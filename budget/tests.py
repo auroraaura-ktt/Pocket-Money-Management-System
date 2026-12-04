@@ -104,6 +104,56 @@ class AuthenticationAuditTests(TestCase):
             AuditEvent.objects.filter(actor=self.user, action="user_login").exists()
         )
 
+    def test_expense_history_handles_empty_before_and_after_snapshots(self):
+        self.client.force_login(self.user)
+        created = AuditEvent.objects.create(
+            actor=self.user,
+            actor_name=self.user.username,
+            actor_role="user",
+            owner=self.profile,
+            owner_name=self.profile.name,
+            action="created_expense",
+            object_type="daily_expense",
+            object_id=101,
+            object_label="Food - 2500 MMK",
+            before={},
+            after={
+                "date": "2026-12-04",
+                "category": "Food",
+                "amount": "2500",
+                "balance": "Main Balance",
+            },
+        )
+        deleted = AuditEvent.objects.create(
+            actor=self.user,
+            actor_name=self.user.username,
+            actor_role="user",
+            owner=self.profile,
+            owner_name=self.profile.name,
+            action="deleted_expense",
+            object_type="daily_expense",
+            object_id=102,
+            object_label="Transport - 1200 MMK",
+            before={
+                "date": "2026-12-03",
+                "category": "Transport",
+                "amount": "1200",
+                "balance": "Main Balance",
+            },
+            after={},
+        )
+
+        response = self.client.get(reverse("budget:audit_history"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Food")
+        self.assertContains(response, "Transport")
+        self.assertContains(response, "2026-12-04")
+        self.assertContains(response, "2026-12-03")
+        self.assertTrue(
+            AuditEvent.objects.filter(pk__in=[created.pk, deleted.pk]).count() == 2
+        )
+
     def test_staff_login_is_recorded_without_a_pocket_user_profile(self):
         staff_user = User.objects.create_user(
             username="auth-audit-admin",

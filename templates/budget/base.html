@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Pocket Money Management System{% endblock %}</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="{% static 'css/pmms.css' %}?v=20261127-1">
+    <link rel="stylesheet" href="{% static 'css/pmms.css' %}?v=20261204-auth">
     {% block page_styles %}{% endblock %}
     <script>
         tailwind.config = {
@@ -31,7 +31,6 @@
         <a href="{% url 'budget:reports' %}" class="pmms-topnav-link {% if request.resolver_match.url_name == 'reports' %}active{% endif %}"><span aria-hidden="true">&#9639;</span> Reports</a></div>
 
         <div class="pmms-actions">
-            <button class="pmms-theme-toggle" type="button" aria-label="Toggle theme" aria-pressed="false">&#9788;</button>
             {% if request.user.is_authenticated %}
                 <span class="account-greeting">Hi, {{ request.user.username }}</span>
                 {% if request.user.is_staff %}
@@ -43,8 +42,6 @@
                 <a href="{% url 'budget:logout' %}" class="pmms-action-link">Logout</a>
             {% else %}
                 <a href="{% url 'budget:login' %}" class="pmms-action-link">Login</a>
-                <a href="{% url 'budget:register' %}" class="primary">Register</a>
-                <a href="{% url 'budget:admin_login' %}" class="admin-link">Admin Login</a>
             {% endif %}
         </div>
     </nav>
@@ -84,6 +81,9 @@
             <a href="{% url 'budget:home' %}#steps">How It Works</a>
             <a href="{% url 'budget:register' %}">Create an Account</a>
             <a href="{% url 'budget:login' %}">Login</a>
+            {% if not request.user.is_authenticated %}
+            <a href="{% url 'budget:admin_login' %}" {% if request.resolver_match.url_name == 'admin_login' %}aria-current="page"{% endif %}>Admin Login</a>
+            {% endif %}
         </div>
         <div class="footer-quote">
             <span class="quote-mark">&ldquo;</span>
@@ -174,15 +174,6 @@
                     render();
                 });
             });
-
-            const themeButton = document.querySelector(".pmms-theme-toggle");
-            if (themeButton) {
-                themeButton.addEventListener("click", function () {
-                    const dark = document.body.classList.toggle("pmms-dark");
-                    themeButton.setAttribute("aria-pressed", String(dark));
-                    themeButton.textContent = dark ? String.fromCodePoint(0x263D) : String.fromCodePoint(0x263C);
-                });
-            }
 
             document.querySelectorAll(".js-loading-submit").forEach(function (form) {
                 form.addEventListener("submit", function () {

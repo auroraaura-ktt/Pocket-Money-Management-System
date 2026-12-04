@@ -128,6 +128,21 @@ def _daily_expense_audit_state(expense):
     }
 
 
+def _prepare_audit_event_display(event):
+    """Prepare template-safe values from append-only JSON snapshots."""
+    event.before_display = _audit_snapshot_items(event.before)
+    event.after_display = _audit_snapshot_items(event.after)
+
+    if event.object_type == "daily_expense":
+        before = event.before if isinstance(event.before, dict) else {}
+        after = event.after if isinstance(event.after, dict) else {}
+        snapshot = after if after else before
+        event.expense_category = snapshot.get("category", "")
+        event.expense_date = snapshot.get("date", "")
+        event.expense_amount = snapshot.get("amount")
+        event.expense_balance = snapshot.get("balance", "")
+
+
 def _audit_snapshot_items(snapshot):
     labels = {
         "name": "Name",
@@ -1544,8 +1559,7 @@ def audit_history(request):
     paginator = Paginator(events, 50)
     page_obj = paginator.get_page(request.GET.get("page"))
     for event in page_obj.object_list:
-        event.before_display = _audit_snapshot_items(event.before)
-        event.after_display = _audit_snapshot_items(event.after)
+        _prepare_audit_event_display(event)
     query = request.GET.copy()
     query.pop("page", None)
     return render(
@@ -1620,8 +1634,7 @@ def admin_audit_history(request):
     paginator = Paginator(events, 50)
     page_obj = paginator.get_page(request.GET.get("page"))
     for event in page_obj.object_list:
-        event.before_display = _audit_snapshot_items(event.before)
-        event.after_display = _audit_snapshot_items(event.after)
+        _prepare_audit_event_display(event)
     query = request.GET.copy()
     query.pop("page", None)
     return render(
