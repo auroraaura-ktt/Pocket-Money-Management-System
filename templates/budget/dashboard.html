@@ -330,6 +330,32 @@
                                 {{ period_budget_form.custom_amount_5 }}
                             </div>
                         </div>
+                        <div class="custom-category-slot hidden grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Name</label>{{ period_budget_form.custom_name_6 }}</div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Amount (MMK)</label>{{ period_budget_form.custom_amount_6 }}</div>
+                            <button type="button" class="remove-custom-category-slot rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
+                        </div>
+                        <div class="custom-category-slot hidden grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Name</label>{{ period_budget_form.custom_name_7 }}</div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Amount (MMK)</label>{{ period_budget_form.custom_amount_7 }}</div>
+                            <button type="button" class="remove-custom-category-slot rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
+                        </div>
+                        <div class="custom-category-slot hidden grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Name</label>{{ period_budget_form.custom_name_8 }}</div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Amount (MMK)</label>{{ period_budget_form.custom_amount_8 }}</div>
+                            <button type="button" class="remove-custom-category-slot rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
+                        </div>
+                        <div class="custom-category-slot hidden grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Name</label>{{ period_budget_form.custom_name_9 }}</div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Amount (MMK)</label>{{ period_budget_form.custom_amount_9 }}</div>
+                            <button type="button" class="remove-custom-category-slot rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
+                        </div>
+                        <div class="custom-category-slot hidden grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Name</label>{{ period_budget_form.custom_name_10 }}</div>
+                            <div><label class="block text-sm font-medium text-gray-700 mb-2">Amount (MMK)</label>{{ period_budget_form.custom_amount_10 }}</div>
+                            <button type="button" class="remove-custom-category-slot rounded-md border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50">Delete</button>
+                        </div>
+                        <button type="button" id="add-custom-category-slot" class="mt-2 text-blue-600 hover:underline">+ Add another custom category</button>
                     </div>
                 </div>
 
@@ -388,67 +414,47 @@
                 {% if custom_budget_form.non_field_errors %}
                 <p class="text-red-600 text-sm mb-4">{{ custom_budget_form.non_field_errors.0 }}</p>
                 {% endif %}
-                <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg transition">Save Category Budget</button>
+                <button type="submit" class="rounded-lg bg-blue-600 px-5 py-2.5 font-semibold text-white transition hover:bg-blue-700">Save Category Budget</button>
             </form>
         </div>
     </div>
 
-    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mt-6">
+    <div id="category-budgets" class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mt-6">
         <h3 class="text-lg font-semibold text-gray-900 mb-4 pb-3 border-b border-gray-200">Current Category Budgets</h3>
-        <div class="mb-6 p-4 bg-gray-50 border border-gray-200 rounded-lg">
-            <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="update_category_budget">
-                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Budget Month</label>
-                        <select name="budget_month" id="update-category-month" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            {% for bm in budget_months %}
-                            <option value="{{ bm.id }}">{{ bm.month_label }} — {{ bm.balance.name|default:bm.user.name }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">Category</label>
-                        <select name="category" id="update-category-select" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
-                            <option value="">Select category...</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-2">New Estimated Amount (MMK)</label>
-                        {{ category_update_form.estimated_amount }}
-                    </div>
-                </div>
-                <div class="mt-4">
-                    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg transition">Update Budget</button>
-                </div>
-            </form>
+        <div class="mb-5 max-w-md">
+            <label class="block text-sm font-medium text-gray-700 mb-2" for="category-budget-list-month">Filter estimates by Main Balance and month</label>
+            <select id="category-budget-list-month" class="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                {% for bm in budget_months %}<option value="{{ bm.id }}" {% if period_budget_selected_month and bm.id == period_budget_selected_month.id %}selected{% endif %}>{% if bm.name %}{{ bm.name }} - {% endif %}{{ bm.month_label }}</option>{% endfor %}
+            </select>
         </div>
         {% if categories %}
-        <div class="overflow-x-auto">
+        <div class="overflow-visible">
             <table class="w-full">
                 <thead>
                     <tr class="bg-gray-100">
-                        <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Month</th>
+                        <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Date</th>
                         <th class="text-left px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Category</th>
                         <th class="text-right px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Estimated</th>
+                        <th class="text-right px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Action</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for cat in categories %}
-                    <tr class="border-b border-gray-100">
-                        <td class="px-4 py-3 text-sm text-gray-600">{{ cat.budget_month.month_label }}</td>
-                        <td class="px-4 py-3 font-medium">
-                            <span class="text-gray-800">{{ cat.name }}</span>
-                            <button type="button" class="ml-2 text-xs text-blue-600 hover:text-blue-800 underline edit-category-budget" data-category-id="{{ cat.id }}" data-budget-month-id="{{ cat.budget_month.id }}" data-category-name="{{ cat.name }}" data-budget-amount="{{ cat.estimated_amount }}">Edit</button>
-                            <form method="post" class="inline-block ml-2">
+                    <tr class="border-b border-gray-100 category-budget-row" data-budget-month-id="{{ cat.budget_month.id }}" {% if period_budget_selected_month and cat.budget_month_id != period_budget_selected_month.id %}hidden{% endif %}>
+                        <td class="px-4 py-3 text-sm text-gray-600">{{ cat.created_at|date:"F j, Y" }}</td>
+                        <td class="px-4 py-3 font-medium"><span class="text-gray-800">{{ cat.name }}</span></td>
+                        <td class="px-4 py-3 text-right font-semibold text-gray-800">{{ cat.estimated_amount|mmk }}</td>
+                        <td class="px-4 py-3 text-right">
+                            <div role="group" aria-label="Category actions" class="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 p-1.5">
+                            <a href="#category-budget-edit-{{ cat.id }}" class="inline-flex rounded-md bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700">Edit</a>
+                            <form method="post">
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="delete_category_budget">
                                 <input type="hidden" name="category_id" value="{{ cat.id }}">
-                                <button type="submit" class="text-xs text-red-600 hover:text-red-800 underline" onclick="return confirm('Delete this category budget?');">Delete</button>
+                                <button type="button" class="delete-category-budget rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50" data-category-name="{{ cat.name }}">Delete</button>
                             </form>
+                            </div>
                         </td>
-                        <td class="px-4 py-3 text-right">{{ cat.estimated_amount|mmk }}</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -457,6 +463,48 @@
         {% else %}
         <p class="text-gray-500 text-center py-8">Create a budget month first — categories are added automatically.</p>
         {% endif %}
+        <style>
+            .category-budget-edit-overlay { display: none; position: fixed; inset: 0; z-index: 1000; align-items: center; justify-content: center; padding: 1rem; background: rgb(15 23 42 / 55%); }
+            .category-budget-edit-overlay:target { display: flex; }
+        </style>
+        {% for cat in categories %}
+        <div id="category-budget-edit-{{ cat.id }}" class="category-budget-edit-overlay">
+            <section role="dialog" aria-modal="true" aria-labelledby="category-budget-edit-title-{{ cat.id }}" class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl">
+                <header class="mb-5 flex items-start justify-between gap-4 border-b border-gray-100 pb-4">
+                    <div><h3 id="category-budget-edit-title-{{ cat.id }}" class="text-xl font-semibold text-gray-900">Edit category budget</h3><p class="mt-1 text-sm text-gray-500">{{ cat.name }} · {{ cat.budget_month.month_label }}</p></div>
+                    <a href="#category-budgets" class="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 hover:bg-gray-50" aria-label="Close edit form">Close</a>
+                </header>
+                <form method="post" class="space-y-4">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="update_category_budget">
+                    <input type="hidden" name="budget_month" value="{{ cat.budget_month_id }}">
+                    <input type="hidden" name="category" value="{{ cat.id }}">
+                    <div><label for="category-budget-name-{{ cat.id }}" class="mb-2 block text-sm font-medium text-gray-700">Category name</label><input id="category-budget-name-{{ cat.id }}" name="name" value="{{ cat.name }}" maxlength="100" required class="w-full rounded-lg border border-gray-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"></div>
+                    <div><label for="category-budget-estimate-{{ cat.id }}" class="mb-2 block text-sm font-medium text-gray-700">Estimated amount (MMK)</label><input id="category-budget-estimate-{{ cat.id }}" type="number" name="estimated_amount" value="{{ cat.estimated_amount }}" min="0" step="1" required class="w-full rounded-lg border border-gray-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"></div>
+                    <div class="flex justify-end gap-3 border-t border-gray-100 pt-4"><a href="#category-budgets" class="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Cancel</a><button type="submit" class="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">Save changes</button></div>
+                </form>
+            </section>
+        </div>
+        {% endfor %}
+        <form method="post" id="send-budget-estimate-form" class="mt-5 flex flex-col gap-3 rounded-xl border border-blue-100 bg-blue-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="send_budget_estimate">
+            <input type="hidden" name="budget_month" id="send-budget-estimate-month">
+            <p class="text-sm text-blue-900">Email the selected Main Balance's category estimates only.</p>
+            <button type="submit" id="send-budget-estimate-button" class="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">Send Budget Estimate</button>
+        </form>
+        <dialog id="delete-category-budget-dialog" class="m-auto w-[min(92vw,420px)] rounded-2xl border-0 bg-white p-0 shadow-2xl backdrop:bg-slate-950/50">
+            <div class="p-5 sm:p-6">
+                <div class="flex items-start gap-3">
+                    <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-lg font-bold text-red-700" aria-hidden="true">!</div>
+                    <div><h3 class="text-lg font-semibold text-gray-900">Delete category budget?</h3><p class="mt-1 text-sm text-gray-600">This will delete <strong id="delete-category-budget-name"></strong>. Categories with expense or report history cannot be deleted.</p></div>
+                </div>
+                <div class="mt-6 flex justify-end gap-3">
+                    <button type="button" id="cancel-delete-category-budget" class="rounded-lg border border-gray-200 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Cancel</button>
+                    <button type="button" id="confirm-delete-category-budget" class="rounded-lg bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700">Delete category</button>
+                </div>
+            </div>
+        </dialog>
     </div>
 
     {% elif tab == 'summary' %}
@@ -598,13 +646,13 @@
     </div>
     {% elif budget_months %}
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-8 text-center">
-        <div class="text-5xl mb-3">📊</div>
+        <div class="text-5xl mb-3">ðŸ“Š</div>
         <h3 class="text-xl font-semibold text-gray-800 mb-2">No summary available yet</h3>
         <p class="text-gray-500">Create a Main Balance and add a few expenses to populate the summary.</p>
     </div>
     {% else %}
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-8 text-center">
-        <div class="text-5xl mb-3">🏦</div>
+        <div class="text-5xl mb-3">ðŸ¦</div>
         <h3 class="text-xl font-semibold text-gray-800 mb-2">Set up your budget first</h3>
         <p class="text-gray-500">Create a Main Balance to unlock the Summary dashboard.</p>
     </div>
@@ -1355,7 +1403,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // --- Set Custom Category Budget form: load only custom categories ---
-    const customMonthSelect = document.getElementById('custom-budget-month');
+    const customMonthSelect = document.getElementById('custom-budget-period');
     const customCategorySelect = document.getElementById('custom-budget-category');
 
     if (customMonthSelect && customCategorySelect) {
@@ -1381,49 +1429,23 @@ document.addEventListener('DOMContentLoaded', function() {
         if (customMonthSelect.value) loadCustomCategories(customMonthSelect.value);
     }
 
-    // --- Budget update form: fill categories and prefill clicked edit action ---
-    const updateMonthSelect = document.getElementById('update-category-month');
-    const updateCategorySelect = document.getElementById('update-category-select');
-    const updateAmountInputs = document.querySelectorAll('input[name="estimated_amount"]');
-    const updateAmountInput = updateAmountInputs.length ? updateAmountInputs[updateAmountInputs.length - 1] : null;
-
-    async function loadUpdateCategories(monthId) {
-        if (!updateMonthSelect || !updateCategorySelect) return;
-        if (!monthId) {
-            updateCategorySelect.innerHTML = '<option value="">Select category...</option>';
-            return;
-        }
-        const resp = await fetch(`/api/categories/${monthId}/`);
-        const data = await resp.json();
-        updateCategorySelect.innerHTML = '<option value="">Select category...</option>';
-        data.categories.forEach(cat => {
-            const opt = document.createElement('option');
-            opt.value = cat.id;
-            opt.textContent = cat.name;
-            updateCategorySelect.appendChild(opt);
+    // Keep the estimate list scoped to the selected budget month.
+    const categoryBudgetListMonth = document.getElementById('category-budget-list-month');
+    const categoryBudgetRows = Array.from(document.querySelectorAll('.category-budget-row'));
+    const sendBudgetEstimateMonth = document.getElementById('send-budget-estimate-month');
+    const sendBudgetEstimateButton = document.getElementById('send-budget-estimate-button');
+    function filterCategoryBudgetRows() {
+        if (!categoryBudgetListMonth) return;
+        categoryBudgetRows.forEach((row) => {
+            row.hidden = row.dataset.budgetMonthId !== categoryBudgetListMonth.value;
         });
+        if (sendBudgetEstimateMonth) sendBudgetEstimateMonth.value = categoryBudgetListMonth.value;
+        if (sendBudgetEstimateButton) sendBudgetEstimateButton.disabled = !categoryBudgetListMonth.value;
     }
-
-    if (updateMonthSelect && updateCategorySelect) {
-        updateMonthSelect.addEventListener('change', () => loadUpdateCategories(updateMonthSelect.value));
-        if (updateMonthSelect.value) loadUpdateCategories(updateMonthSelect.value);
+    if (categoryBudgetListMonth) {
+        categoryBudgetListMonth.addEventListener('change', filterCategoryBudgetRows);
+        filterCategoryBudgetRows();
     }
-
-    document.querySelectorAll('.edit-category-budget').forEach(button => {
-        button.addEventListener('click', async function() {
-            const monthSelect = document.getElementById('update-category-month');
-            const categorySelect = document.getElementById('update-category-select');
-            const amountInput = document.querySelectorAll('input[name="estimated_amount"]')[document.querySelectorAll('input[name="estimated_amount"]').length - 1];
-            if (!monthSelect || !categorySelect || !amountInput) return;
-
-            const selectedMonthId = this.dataset.budgetMonthId || monthSelect.value;
-            monthSelect.value = selectedMonthId;
-            await loadUpdateCategories(selectedMonthId);
-            categorySelect.value = this.dataset.categoryId;
-            amountInput.value = this.dataset.budgetAmount;
-            amountInput.focus();
-        });
-    });
 
     // --- Existing expense editor ---
     const expenseEditorMonth = document.getElementById('edit-expense-budget-month');
@@ -1615,5 +1637,58 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
+    const addCustomCategoryButton = document.getElementById('add-custom-category-slot');
+    if (addCustomCategoryButton) {
+        const slots = Array.from(document.querySelectorAll('.custom-category-slot'));
+        slots.forEach((slot) => {
+            const hasEnteredCategory = Array.from(slot.querySelectorAll('input')).some((input) => {
+                if (input.name.includes('custom_name_')) return Boolean(input.value.trim());
+                return Number(input.value) > 0;
+            });
+            if (hasEnteredCategory) {
+                slot.classList.remove('hidden');
+            }
+        });
+        if (!document.querySelector('.custom-category-slot.hidden')) {
+            addCustomCategoryButton.hidden = true;
+        }
+        addCustomCategoryButton.addEventListener('click', () => {
+            const nextSlot = document.querySelector('.custom-category-slot.hidden');
+            if (nextSlot) nextSlot.classList.remove('hidden');
+            if (!document.querySelector('.custom-category-slot.hidden')) {
+                addCustomCategoryButton.hidden = true;
+            }
+        });
+        document.querySelectorAll('.remove-custom-category-slot').forEach((button) => {
+            button.addEventListener('click', () => {
+                const slot = button.closest('.custom-category-slot');
+                slot.querySelectorAll('input').forEach((input) => { input.value = ''; });
+                slot.classList.add('hidden');
+                addCustomCategoryButton.hidden = false;
+            });
+        });
+    }
+
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const deleteDialog = document.getElementById('delete-category-budget-dialog');
+    const deleteName = document.getElementById('delete-category-budget-name');
+    const confirmDelete = document.getElementById('confirm-delete-category-budget');
+    let deleteForm = null;
+    document.querySelectorAll('.delete-category-budget').forEach((button) => {
+        button.addEventListener('click', () => {
+            deleteForm = button.closest('form');
+            if (!deleteForm || !deleteDialog) return;
+            deleteName.textContent = button.dataset.categoryName || 'this category';
+            deleteDialog.showModal();
+        });
+    });
+    document.getElementById('cancel-delete-category-budget')?.addEventListener('click', () => deleteDialog?.close());
+    confirmDelete?.addEventListener('click', () => {
+        if (deleteForm?.requestSubmit) deleteForm.requestSubmit();
+        else deleteForm?.submit();
+    });
+});
 </script>
 {% endblock %}

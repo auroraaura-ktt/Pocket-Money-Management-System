@@ -61,7 +61,7 @@ def _from_email() -> str:
 
 
 def _brand_email_html(
-    html_content: str, report_title: str = "Monthly Financial Report"
+    html_content: str, report_title: str = "Actual Spent Report"
 ) -> str:
     """Add the shared top-left logo and wordmark to every HTML report email."""
     brand = f"""
@@ -114,7 +114,7 @@ def _build_report_html(report: MonthlyReport, user_name: str) -> str:
 
     html = f"""
     <html><body style="font-family: Arial, sans-serif; max-width: 700px; margin: auto;">
-    <h1 style="color: #2563eb;">Pocket Money Report</h1>
+    <h1 style="color: #2563eb;">{escape(report.report_title)}</h1>
     <p>Hello <strong>{escape(user_name)}</strong>,</p>
     <p>Here is your budget report for <strong>{month_name} {report.year}</strong>.</p>
     <p><strong>Main Balances included:</strong> {escape(", ".join(report.main_balance_names) or report.main_balance_name)}</p>
@@ -304,7 +304,7 @@ def _send_email(
     to_email: str,
     subject: str,
     html_content: str,
-    report_title: str = "Monthly Financial Report",
+    report_title: str = "Actual Spent Report",
 ) -> bool:
     """Send an HTML email. Returns True on success."""
     if not settings.EMAIL_HOST_USER or not settings.EMAIL_HOST_PASSWORD:
@@ -359,6 +359,40 @@ def send_monthly_report_email(to_email: str, user_name: str, report: MonthlyRepo
     return send_report_email(to_email, user_name, report)
 
 
+def send_budget_estimate_email(to_email: str, user_name: str, budget_month, categories) -> bool:
+    """Send only the selected Main Balance's planned category estimates."""
+    from django.utils.html import escape
+
+    rows = "".join(
+        "<tr>"
+        f"<td style='padding:9px;border-bottom:1px solid #e8edf5'>{escape(category.name)}</td>"
+        f"<td style='padding:9px;text-align:right;border-bottom:1px solid #e8edf5'>{format_mmk(category.estimated_amount)}</td>"
+        "</tr>"
+        for category in categories
+    )
+    total = sum((category.estimated_amount for category in categories), 0)
+    if not rows:
+        rows = "<tr><td colspan='2' style='padding:9px;color:#64748b'>No category estimates are set.</td></tr>"
+    html = f"""
+    <html><body style="font-family:Arial,sans-serif;color:#19345f;max-width:680px;margin:auto;line-height:1.5">
+      <h1 style="color:#315fff">Budget Estimate Report</h1>
+      <p>Hello <strong>{escape(user_name)}</strong>, here are the planned category estimates for
+      <strong>{escape(budget_month.name or budget_month.month_label)}</strong> · {escape(budget_month.month_label)}.</p>
+      <table style="width:100%;border-collapse:collapse;margin:18px 0">
+        <thead><tr style="background:#edf2fc"><th style="padding:9px;text-align:left">Category</th><th style="padding:9px;text-align:right">Estimated amount</th></tr></thead>
+        <tbody>{rows}<tr style="background:#f5f8ff"><th style="padding:9px;text-align:left">Total estimate</th><th style="padding:9px;text-align:right">{format_mmk(total)}</th></tr></tbody>
+      </table>
+      <p style="color:#71819a">This email contains planned estimates only.</p>
+    </body></html>
+    """
+    return _send_email(
+        to_email,
+        f"Budget Estimate Report - {budget_month.name or budget_month.month_label} - {budget_month.month_label}",
+        html,
+        "Budget Estimate Report",
+    )
+
+
 def send_report_dataset_email(to_email: str, user_name: str, dataset: dict) -> bool:
     """Send the selected multi-balance report with its transaction detail."""
     from django.utils.html import escape
@@ -366,7 +400,7 @@ def send_report_dataset_email(to_email: str, user_name: str, dataset: dict) -> b
     totals = dataset["totals"]
     html = f"""
     <html><body style="font-family:Arial,sans-serif;color:#19345f;max-width:760px;margin:auto;line-height:1.5">
-      <h1 style="color:#315fff">Pocket Money Monthly Report</h1>
+      <h1 style="color:#315fff">{escape(dataset['report_title'])}</h1>
       <p>Hello <strong>{escape(user_name)}</strong>, here is your report for <strong>{escape(dataset['month'])}</strong>.</p>
       <p><strong>Main Balances included:</strong> {escape(", ".join(dataset['main_balance_names']) or "None")}</p>
       <p><strong>Sub-Balances included:</strong> {escape(", ".join(dataset['sub_balance_names']) or "None")}</p>
@@ -416,6 +450,31 @@ def send_report_dataset_email(to_email: str, user_name: str, dataset: dict) -> b
         html += table(["Income category", "Total income", "Entries"], income_rows)
         if not income_rows:
             html += "<p>No income entries recorded.</p>"
+        estimate_rows = [
+            [item["category_name"], format_mmk(item["budget_amount"])]
+            for item in record["category_estimates"]
+        ]
+        html += (
+            "<h3>Estimated Amounts by Category</h3>"
+            + table(["Estimated category", "Estimated amount"], estimate_rows)
+        )
+        if not estimate_rows:
+            html += "<p>No category estimates set.</p>"
+        comparison_rows = [
+            [
+                item["category_name"],
+                format_mmk(item["budget_amount"]),
+                format_mmk(item["actual_amount"]),
+                format_mmk(item["difference"]),
+            ]
+            for item in record["category_estimates"]
+        ]
+        html += (
+            "<h3>Category Estimate vs Actual Spending</h3>"
+            + table(["Category", "Estimated", "Actual spent", "Difference"], comparison_rows)
+        )
+        if not comparison_rows:
+            html += "<p>No category estimates set.</p>"
         html += "<h3>Main Balance transactions</h3>"
         main_rows = [
             [
@@ -510,7 +569,7 @@ def _build_category_html(
 
     return f"""
     <html><body style="font-family: Arial, sans-serif; max-width: 700px; margin: auto;">
-    <h1 style="color: #2563eb;">Pocket Money Report — {escape(category_name)}</h1>
+    <h1 style="color: #2563eb;">Actual Spent Report</h1>
     <p>Hello <strong>{escape(user_name)}</strong>,</p>
     <p>You have recorded spending in the <strong>{escape(category_name)}</strong>
     category under <strong>{escape(balance_name)}</strong> for {escape(period_label)}.
@@ -563,7 +622,7 @@ def send_category_report_email(
         period_label,
         transactions,
     )
-    return _send_email(to_email, subject, html_content)
+    return _send_email(to_email, subject, html_content, "Actual Spent Report")
 
 
 def send_sub_balance_report_email(sub_balance) -> bool:
@@ -745,5 +804,5 @@ def send_sub_balance_report_email(sub_balance) -> bool:
     """
     subject = f"Sub Balance Report - {sub_balance.name} - {period}"
     return _send_email(
-        user.email, subject, html, "Sub-Balance Financial Report"
+        user.email, subject, html, "Sub Balance Report"
     )

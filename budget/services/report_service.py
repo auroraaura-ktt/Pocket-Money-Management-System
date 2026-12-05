@@ -48,7 +48,7 @@ class MonthlyReport:
     sub_balance_rows: list[dict]
     main_balance_names: list[str] = field(default_factory=list)
     sub_balance_names: list[str] = field(default_factory=list)
-    report_title: str = "Monthly Financial Report"
+    report_title: str = "Monthly Report"
 
     @property
     def total_actual_spent(self) -> Decimal:
@@ -443,8 +443,8 @@ def generate_monthly_report(
         ],
         sub_balance_names=[row["name"] for row in sub_balance_rows],
         report_title=(
-            "Monthly Financial Report"
+            "Monthly Report"
             if aggregate_same_month
-            else "Main Balance Financial Report"
+            else "Main Balance Report"
         ),
     )

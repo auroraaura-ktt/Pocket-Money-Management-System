@@ -31,7 +31,7 @@ INPUT_CLASS = (
 )
 
 # Number of custom category slots in the budget-estimate form.
-CUSTOM_CATEGORY_SLOTS = 5
+CUSTOM_CATEGORY_SLOTS = 10
 
 
 def _primary_key_or_none(value):
@@ -938,6 +938,7 @@ class CustomCategoryBudgetForm(forms.Form):
         widget=forms.NumberInput(
             attrs={
                 "class": INPUT_CLASS,
+                "id": "custom-category-budget-amount",
                 "min": 0,
                 "step": 1,
                 "placeholder": "0",
@@ -1022,9 +1023,16 @@ class CustomCategoryBudgetForm(forms.Form):
 class CategoryBudgetUpdateForm(forms.Form):
     """Update the estimated budget for any category."""
 
+    name = forms.CharField(
+        label="Category Name",
+        max_length=100,
+        widget=forms.TextInput(
+            attrs={"class": INPUT_CLASS, "id": "edit-category-budget-name"}
+        ),
+    )
     category = forms.ModelChoiceField(
         queryset=BudgetCategory.objects.select_related("budget_month").all(),
-        widget=forms.Select(attrs={"class": INPUT_CLASS}),
+        widget=forms.HiddenInput(attrs={"id": "edit-category-budget-id"}),
     )
     estimated_amount = forms.DecimalField(
         label="Estimated Amount (MMK)",
@@ -1034,6 +1042,7 @@ class CategoryBudgetUpdateForm(forms.Form):
         widget=forms.NumberInput(
             attrs={
                 "class": INPUT_CLASS,
+                "id": "edit-category-budget-amount",
                 "min": 0,
                 "step": 1,
                 "placeholder": "0",
@@ -1061,12 +1070,23 @@ class CategoryBudgetUpdateForm(forms.Form):
                 budget_month_id=month_id
             ).order_by("period_index", "id")
 
+    def clean(self):
+        cleaned = super().clean()
+        category = cleaned.get("category")
+        name = cleaned.get("name")
+        if category and name and BudgetCategory.objects.filter(
+            budget_month_id=category.budget_month_id, name=name
+        ).exclude(pk=category.pk).exists():
+            self.add_error("name", "This category name already exists in this budget month.")
+        return cleaned
+
     def save(self):
         category = self.cleaned_data["category"]
+        category.name = self.cleaned_data["name"].strip()
         category.estimated_amount = to_decimal(
             self.cleaned_data.get("estimated_amount", 0)
         )
-        category.save(update_fields=["estimated_amount"])
+        category.save(update_fields=["name", "estimated_amount"])
 
         # Update only the category's estimated amount. The budget month's
         # total_money (main amount) must NOT be recalculated here — it is the

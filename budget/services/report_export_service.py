@@ -30,6 +30,7 @@ from reportlab.platypus import (
 
 from budget.currency import format_mmk, to_mmk
 from budget.models import BudgetMonth, DailyExpense, InputBalance, SubBalance
+from budget.periods import PERIOD_DEFINITIONS, period_date_range, period_end_day
 from budget.services.report_service import generate_monthly_report
 
 
@@ -196,10 +197,55 @@ def build_monthly_report_dataset(main_balances):
             "transaction_count": main_transaction_count + sub_transaction_count,
             "total_money": report.total_money,
             "predicted_amount": report.total_budget_estimated,
+            "category_estimates": [],
             "total_expense": report.direct_actual_spent,
             "combined_expense": report.combined_actual_spent,
             "remaining_balance": report.remaining_balance,
         }
+        period_by_index = {period.index: period for period in PERIOD_DEFINITIONS}
+        for category in balance.categories.filter(sub_balance__isnull=True).order_by(
+            "period_index", "id"
+        ):
+            if category.period_index is None:
+                start_date = end_date = None
+                start_day = end_day = None
+            else:
+                period = period_by_index[category.period_index]
+                start_date, end_date = period_date_range(
+                    balance.year, balance.month, category.period_index
+                )
+                start_day = period.start_day
+                end_day = period_end_day(
+                    balance.year, balance.month, category.period_index
+                )
+            actual_amount = sum(
+                (
+                    abs(expense.amount)
+                    for expense in expenses
+                    if expense.sub_balance_id is None
+                    and expense.category_id == category.id
+                    and (
+                        start_date is None
+                        or start_date <= expense.expense_date <= end_date
+                    )
+                ),
+                Decimal("0"),
+            )
+            budget_amount = to_mmk(category.estimated_amount)
+            actual_amount = to_mmk(actual_amount)
+            difference = to_mmk(budget_amount - actual_amount)
+            record["category_estimates"].append(
+                {
+                    "category_id": category.id,
+                    "category_name": category.name,
+                    "start_day": start_day,
+                    "end_day": end_day,
+                    "budget_amount": budget_amount,
+                    "actual_amount": actual_amount,
+                    "difference": difference,
+                    "status": "surplus" if difference >= 0 else "deficit",
+                }
+            )
         records.append(record)
 
         totals["money"] += record["total_money"]
@@ -228,9 +274,9 @@ def build_monthly_report_dataset(main_balances):
     )
     selected_balance_ids = {balance.pk for balance in balances}
     report_title = (
-        "Monthly Financial Report"
+        "Monthly Report"
         if selected_balance_ids == month_balance_ids or len(balances) > 1
-        else "Main Balance Financial Report"
+        else "Main Balance Report"
     )
     return {
         "month": month,
@@ -277,6 +323,10 @@ CSV_COLUMNS = [
     "Category Allocated Amount",
     "Category Actual Spending",
     "Category Remaining Balance",
+    "Estimated Category",
+    "Category Estimated Amount",
+    "Estimated Category Actual Spending",
+    "Category Estimate Difference",
 ]
 
 
@@ -290,7 +340,7 @@ def build_report_csv(dataset):
         balance = record["main_balance"]
         common = {
             "Organization": "Pocket Money Management System",
-            "Report Title": f"{dataset['report_title']} — {dataset['month']}",
+            "Report Title": dataset["report_title"],
             "Main Balances Included": ", ".join(dataset["main_balance_names"]),
             "Sub-Balances Included": ", ".join(dataset["sub_balance_names"]),
             "Month": dataset["month"],
@@ -320,6 +370,25 @@ def build_report_csv(dataset):
                     "Record Type": "Income Category Summary",
                     "Category": income_category["category_name"],
                     "Income Category Total": income_category["amount"],
+                }
+            )
+        for category in record["category_estimates"]:
+            writer.writerow(
+                {
+                    **common,
+                    "Record Type": "Category Estimate",
+                    "Estimated Category": category["category_name"],
+                    "Category Estimated Amount": category["budget_amount"],
+                }
+            )
+            writer.writerow(
+                {
+                    **common,
+                    "Record Type": "Category Estimate Comparison",
+                    "Estimated Category": category["category_name"],
+                    "Category Estimated Amount": category["budget_amount"],
+                    "Estimated Category Actual Spending": category["actual_amount"],
+                    "Category Estimate Difference": category["difference"],
                 }
             )
         sub_details_by_id = {
@@ -380,7 +449,7 @@ def build_report_xlsx(dataset):
     """Create a branded, color-formatted workbook with every selected record."""
     workbook = Workbook()
     worksheet = workbook.active
-    worksheet.title = "Monthly Report"
+    worksheet.title = dataset["report_title"][:31]
     worksheet.sheet_view.showGridLines = False
     worksheet.sheet_properties.tabColor = "245CFF"
     worksheet.merge_cells("B1:F1")
@@ -437,6 +506,9 @@ def build_report_xlsx(dataset):
         "Category Allocated Amount",
         "Category Actual Spending",
         "Category Remaining Balance",
+        "Category Estimated Amount",
+        "Estimated Category Actual Spending",
+        "Category Estimate Difference",
     }
     rows = list(
         csv.DictReader(
@@ -653,6 +725,37 @@ def build_report_pdf(dataset):
                     f"Total Sub-Balance Allocated Amount: {format_mmk(record['total_sub_balance'])}",
                     styles["BodyText"],
                 ),
+            ]
+        )
+        estimate_rows = [["Estimated Category", "Estimated Amount"]]
+        estimate_rows.extend(
+            [item["category_name"], format_mmk(item["budget_amount"])]
+            for item in record["category_estimates"]
+        )
+        if len(estimate_rows) == 1:
+            estimate_rows.append(["No category estimates set.", ""])
+        story.extend(
+            [
+                Paragraph("Estimated Amounts by Category", styles["Heading3"]),
+                _report_table(estimate_rows),
+            ]
+        )
+        comparison_rows = [["Category", "Estimated", "Actual Spent", "Difference"]]
+        comparison_rows.extend(
+            [
+                item["category_name"],
+                format_mmk(item["budget_amount"]),
+                format_mmk(item["actual_amount"]),
+                format_mmk(item["difference"]),
+            ]
+            for item in record["category_estimates"]
+        )
+        if len(comparison_rows) == 1:
+            comparison_rows.append(["No category estimates set.", "", "", ""])
+        story.extend(
+            [
+                Paragraph("Category Estimate vs Actual Spending", styles["Heading3"]),
+                _report_table(comparison_rows),
                 Paragraph("Sub Balances", styles["Heading3"]),
             ]
         )

@@ -67,6 +67,7 @@ from budget.services.audit_service import (
     record_auth_audit_event,
 )
 from budget.services.email_service import (
+    send_budget_estimate_email,
     send_monthly_report_email,
     send_report_dataset_email,
     send_sub_balance_report_email,
@@ -2279,6 +2280,46 @@ def dashboard(request):
                 )
                 return _dashboard_redirect("budget")
 
+        elif action == "send_budget_estimate":
+            budget_month = month_qs.filter(
+                pk=request.POST.get("budget_month")
+            ).first()
+            if not budget_month:
+                messages.error(request, "Select a valid budget month first.")
+            elif not budget_month.user.email:
+                messages.error(request, "Add an email address to your account before sending estimates.")
+            else:
+                categories = list(
+                    category_qs.filter(
+                        budget_month=budget_month,
+                        sub_balance__isnull=True,
+                    ).order_by("period_index", "id")
+                )
+                try:
+                    sent = send_budget_estimate_email(
+                        budget_month.user.email,
+                        budget_month.user.name,
+                        budget_month,
+                        categories,
+                    )
+                except Exception:
+                    logger.exception(
+                        "Unable to send budget estimate for Main Balance %s",
+                        budget_month.pk,
+                    )
+                    sent = False
+                if sent:
+                    messages.success(
+                        request,
+                        f"Budget estimates sent to {budget_month.user.email}.",
+                    )
+                else:
+                    messages.error(
+                        request,
+                        "The budget estimate email could not be sent. Check your email settings and try again.",
+                    )
+            return _dashboard_redirect("budget")
+
         elif action == "update_category_budget":
             post_data = request.POST.copy()
             category_id = post_data.get("category_id") or post_data.get("category")
@@ -2293,10 +2334,17 @@ def dashboard(request):
                 category = category_update_form.save()
                 messages.success(
                     request,
-                    f"Budget for '{category.name}' updated to "
+                    f"Category '{category.name}' updated to "
                     f"{category.estimated_amount} MMK.",
                 )
-                return _dashboard_redirect("budget")
+            else:
+                errors = "; ".join(
+                    error
+                    for field_errors in category_update_form.errors.values()
+                    for error in field_errors
+                )
+                messages.error(request, errors or "The category budget could not be updated.")
+            return _dashboard_redirect("budget")
 
         elif action == "add_expense":
             month_id = request.POST.get("budget_month")

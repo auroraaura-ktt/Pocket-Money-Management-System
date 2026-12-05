@@ -238,7 +238,7 @@ def _build_no_estimate_html(
         )
     return f"""
     <html><body style="font-family: Arial, sans-serif; max-width: 700px; margin: auto;">
-    <h1 style="color: #2563eb;">Pocket Money — Spending Without Budget</h1>
+    <h1 style="color: #2563eb;">Actual Spent Report</h1>
     <p>Hello <strong>{escape(user_name)}</strong>,</p>
     <p>Here is an overall report of spending recorded in categories that have
     <strong>no estimated budget</strong> for <strong>{period_label}</strong>.</p>
