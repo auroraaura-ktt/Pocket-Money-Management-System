@@ -24,6 +24,7 @@ from django.db.models.functions import Abs
 from django.utils import timezone
 
 from budget.models import BudgetCategory, BudgetMonth, DailyExpense, ReportEmailLog
+from budget.services.audit_service import record_email_audit_event
 from budget.services.email_service import (
     send_category_report_email as _send_category_report_email,
     send_monthly_report_email,
@@ -114,6 +115,14 @@ def send_category_report_email(category: BudgetCategory) -> bool:
         ],
     )
     if sent:
+        record_email_audit_event(
+            owner=user,
+            recipient=user.email,
+            email_type="category_report",
+            subject=f"Category report — {category.name}",
+            budget_month=category.budget_month,
+            category=category,
+        )
         _log_sent(category.budget_month_id, report_type)
         logger.info(
             "Sent category report for '%s' to %s (%s)",
@@ -133,6 +142,20 @@ def _send_monthly_full_email(budget_month: BudgetMonth) -> bool:
 
     sent = send_monthly_report_email(user.email, user.name, report)
     if sent:
+        related_months = list(
+            BudgetMonth.objects.filter(
+                user=budget_month.user,
+                year=budget_month.year,
+                month=budget_month.month,
+            ).order_by("id")
+        )
+        record_email_audit_event(
+            owner=user,
+            recipient=user.email,
+            email_type="monthly_full_report",
+            subject=f"Monthly report — {budget_month.month_label}",
+            budget_months=related_months,
+        )
         _log_sent(budget_month.id, ReportEmailLog.MONTHLY_FULL)
         logger.info(
             "Sent monthly full report to %s for %s",

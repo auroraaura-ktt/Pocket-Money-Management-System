@@ -30,6 +30,7 @@ from budget.models import (
 )
 from budget.services.automated_email_service import process_automated_emails
 from budget.services.allocation_service import available_amount_for_entry
+from budget.services.audit_service import record_email_audit_event
 from budget.services.category_service import create_default_period_categories
 from budget.services.report_service import generate_monthly_report
 from budget.services.sub_balance_schedule_service import process_sub_balance_schedules
@@ -103,6 +104,110 @@ class AuthenticationAuditTests(TestCase):
         self.assertFalse(
             AuditEvent.objects.filter(actor=self.user, action="user_login").exists()
         )
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        EMAIL_HOST_USER="test@example.com",
+        EMAIL_HOST_PASSWORD="test-password",
+    )
+    def test_manual_and_system_email_sends_appear_in_audit_history(self):
+        budget_month = BudgetMonth.objects.create(
+            user=self.profile,
+            year=2026,
+            month=12,
+            total_money=Decimal("100000"),
+        )
+        record_email_audit_event(
+            owner=self.profile,
+            recipient=self.profile.email,
+            email_type="scheduled_monthly_report",
+            subject="Scheduled report for December 2026",
+            budget_month=budget_month,
+        )
+        sub_balance = SubBalance.objects.create(
+            budget_month=budget_month,
+            name="Travel",
+            balance_amount=Decimal("10000"),
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("budget:finish_sub_balance", args=[sub_balance.id]),
+            follow=True,
+        )
+
+        self.assertContains(response, "Sub Balance report sent")
+        manual_event = AuditEvent.objects.get(
+            actor=self.user,
+            action="manual_email_sent",
+            object_type="email",
+        )
+        self.assertEqual(manual_event.owner, self.profile)
+        self.assertEqual(manual_event.after["email_type"], "sub_balance_report")
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                actor__isnull=True,
+                owner=self.profile,
+                action="system_email_sent",
+                after__email_type="scheduled_monthly_report",
+            ).exists()
+        )
+
+        history = self.client.get(reverse("budget:audit_history"))
+        self.assertContains(history, "System Email Sent")
+        self.assertContains(history, "Manual Email Sent")
+        self.assertContains(history, "Scheduled report for December 2026")
+        self.assertContains(history, "Sub Balance report — Travel")
+
+        admin = User.objects.create_user(
+            username="audit-email-admin",
+            email="audit-email-admin@example.com",
+            password="Passw0rd!x",
+            is_staff=True,
+        )
+        self.client.force_login(admin)
+        system_history = self.client.get(
+            reverse("budget:admin_audit_history"),
+            {
+                "user": self.user.id,
+                "role": "system",
+                "action": "system_email_sent",
+            },
+        )
+        self.assertContains(system_history, "Scheduled report for December 2026")
+        self.assertNotContains(system_history, "Sub Balance report — Travel")
+
+    @override_settings(
+        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+        EMAIL_HOST_USER="test@example.com",
+        EMAIL_HOST_PASSWORD="test-password",
+    )
+    def test_manual_budget_estimate_email_is_audited(self):
+        budget_month = BudgetMonth.objects.create(
+            user=self.profile,
+            year=2026,
+            month=12,
+            total_money=Decimal("100000"),
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("budget:dashboard"),
+            {
+                "action": "send_budget_estimate",
+                "budget_month": budget_month.id,
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        event = AuditEvent.objects.get(
+            actor=self.user,
+            owner=self.profile,
+            action="manual_email_sent",
+            object_type="email",
+        )
+        self.assertEqual(event.after["email_type"], "budget_estimate")
+        self.assertEqual(event.after["recipient"], self.profile.email)
 
     def test_expense_history_handles_empty_before_and_after_snapshots(self):
         self.client.force_login(self.user)
@@ -287,6 +392,42 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
         )
         create_default_period_categories(self.budget_month)
         self.client.force_login(self.auth_user)
+
+    def test_summary_defaults_to_the_current_month_main_balance(self):
+        today = timezone.localdate()
+        next_month = (today.replace(day=28) + timedelta(days=4)).replace(day=1)
+        BudgetMonth.objects.create(
+            user=self.user,
+            balance=self.balance,
+            name="Current Main Balance",
+            year=today.year,
+            month=today.month,
+            total_money=Decimal("100000"),
+        )
+        current_main_balance = BudgetMonth.objects.create(
+            user=self.user,
+            balance=self.balance,
+            name="Current Main Balance Latest",
+            year=today.year,
+            month=today.month,
+            total_money=Decimal("150000"),
+        )
+        BudgetMonth.objects.create(
+            user=self.user,
+            balance=self.balance,
+            name="Future Main Balance",
+            year=next_month.year,
+            month=next_month.month,
+            total_money=Decimal("200000"),
+        )
+
+        response = self.client.get(
+            reverse("budget:dashboard"),
+            {"tab": "summary"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["summary_month"], current_main_balance)
 
     def test_update_category_budget_from_dashboard(self):
         category = self.budget_month.categories.get(period_index=1)
@@ -1048,6 +1189,14 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
         self.assertTrue(
             ReportEmailLog.objects.filter(
                 budget_month=self.budget_month, report_type=f"sb15_{sub_balance.id}"
+            ).exists()
+        )
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                owner=self.user,
+                actor__isnull=True,
+                action="system_email_sent",
+                after__email_type="scheduled_sub_balance_report",
             ).exists()
         )
         process_sub_balance_schedules(today=timezone.localdate())
@@ -2449,6 +2598,14 @@ class AutomatedEmailScheduleTests(TestCase):
             ).exists()
         )
         self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                owner=self.user,
+                actor__isnull=True,
+                action="system_email_sent",
+                after__email_type="monthly_full_report",
+            ).exists()
+        )
 
     def test_final_report_aggregates_multiple_main_balances_once(self):
         BudgetMonth.objects.create(
@@ -2533,6 +2690,14 @@ class AutomatedEmailScheduleTests(TestCase):
             ReportEmailLog.objects.filter(
                 budget_month=self.budget_month,
                 report_type=category_report_type(category_1.id),
+            ).exists()
+        )
+        self.assertTrue(
+            AuditEvent.objects.filter(
+                owner=self.user,
+                actor__isnull=True,
+                action="system_email_sent",
+                after__email_type="category_report",
             ).exists()
         )
 

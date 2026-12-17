@@ -12,6 +12,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from budget.models import SubBalance, ReportEmailLog
+from budget.services.audit_service import record_email_audit_event
 from budget.services.email_service import send_sub_balance_report_email
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,18 @@ def process_sub_balance_schedules(today=None) -> dict:
             logger.exception("15-day Sub Balance report failed for %s", sub_balance.id)
             delivered = False
         if delivered:
+            owner = sub_balance.budget_month.user
+            record_email_audit_event(
+                owner=owner,
+                recipient=owner.email,
+                email_type="scheduled_sub_balance_report",
+                subject=(
+                    f"Sub Balance report — {sub_balance.name} — "
+                    f"{sub_balance.budget_month.month_label}"
+                ),
+                budget_month=sub_balance.budget_month,
+                sub_balance=sub_balance,
+            )
             result["sent"].append(sub_balance.id)
         else:
             ReportEmailLog.objects.filter(

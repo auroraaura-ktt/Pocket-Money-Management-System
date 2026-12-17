@@ -1,9 +1,9 @@
 """Request-triggered delivery for the project's scheduled report emails.
 
 The middleware runs final-month reports on the last day, monthly reports on
-the 1st and 16th, and due Sub-Balance reports. Successful runs are cached for
-the day; failed deliveries are retried after a short cooldown. ReportEmailLog
-deduplicates messages that were successfully sent.
+the 1st, 14th, 15th, 28th, and month-end, and due Sub-Balance reports. Successful
+runs are cached for the day; failed deliveries are retried after a short
+cooldown. ReportEmailLog deduplicates messages that were successfully sent.
 """
 
 import logging
@@ -17,7 +17,7 @@ CACHE_KEY = "pmms_auto_emails_last_run"
 CACHE_TTL = 60 * 60 * 12  # 12 hours; date-specific keys reset at midnight
 FAILURE_RETRY_TTL = 5 * 60
 
-# Separate cache key for the two monthly report schedules (1st / 16th).
+# Separate cache key for the monthly report schedules.
 MONTHLY_CACHE_KEY = "pmms_monthly_schedules_last_run"
 SUB_BALANCE_CACHE_KEY = "pmms_sub_balance_schedules_last_run"
 
@@ -58,7 +58,7 @@ class AutoEmailMiddleware:
         cache.set(cache_key, True, FAILURE_RETRY_TTL if retry else CACHE_TTL)
 
     def _maybe_run_monthly_schedules(self) -> None:
-        """Run the monthly report schedules (1st / 16th).
+        """Run the monthly report schedules (1st / 14th / 15th / 28th / month-end).
 
         Fully isolated from ``_maybe_run_automated_emails``: its own cache key,
         its own try/except, and delivery deduplication handled inside

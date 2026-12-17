@@ -227,7 +227,7 @@ class SubBalanceAllocation(models.Model):
 
 
 class AuditEvent(models.Model):
-    """Append-only snapshot of a successful user-visible balance operation."""
+    """Append-only snapshot of a user, financial, or system activity."""
 
     ACTION_CHOICES = [
         ("created_main_balance", "Created Main Balance"),
@@ -244,6 +244,8 @@ class AuditEvent(models.Model):
         ("deleted_expense", "Deleted Expense"),
         ("user_login", "User Login"),
         ("user_logout", "User Logout"),
+        ("system_email_sent", "System Email Sent"),
+        ("manual_email_sent", "Manual Email Sent"),
     ]
     OBJECT_TYPE_CHOICES = [
         ("main_balance", "Main Balance"),
@@ -251,6 +253,7 @@ class AuditEvent(models.Model):
         ("sub_balance", "Sub Balance"),
         ("daily_expense", "Expense"),
         ("authentication", "Authentication"),
+        ("email", "Email"),
     ]
 
     actor = models.ForeignKey(

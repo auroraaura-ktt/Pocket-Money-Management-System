@@ -5,7 +5,7 @@
 {% block content %}
 <main class="audit-page audit-admin-page">
   <header class="audit-page-heading">
-    <div><span class="audit-eyebrow">SYSTEM ACTIVITY</span><h1>All-User Audit History</h1><p>Review real balance and spending changes across accounts.</p></div>
+    <div><span class="audit-eyebrow">SYSTEM ACTIVITY</span><h1>All-User Audit History</h1><p>Review account access, email delivery, balance changes, and spending across accounts.</p></div>
     <a href="{{ request.path }}" class="audit-refresh-button">&#8635; Refresh</a>
   </header>
   <section class="audit-admin-summary"><strong>{{ page_obj.paginator.count }} recorded events</strong><span>Staff access is checked on the server for every request.</span></section>

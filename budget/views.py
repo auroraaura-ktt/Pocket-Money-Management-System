@@ -12,7 +12,7 @@ from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.conf import settings
 from django.db import DatabaseError, IntegrityError, transaction
-from django.db.models import Count, DecimalField, Exists, F, OuterRef, Subquery, Sum
+from django.db.models import Count, DecimalField, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Abs
 from django.http import HttpResponse, JsonResponse
 from django.core.paginator import Paginator
@@ -65,6 +65,7 @@ from budget.services.allocation_service import (
 from budget.services.audit_service import (
     record_audit_event,
     record_auth_audit_event,
+    record_email_audit_event,
 )
 from budget.services.email_service import (
     send_budget_estimate_email,
@@ -134,6 +135,11 @@ def _prepare_audit_event_display(event):
     event.before_display = _audit_snapshot_items(event.before)
     event.after_display = _audit_snapshot_items(event.after)
 
+    if event.object_type == "email":
+        after = event.after if isinstance(event.after, dict) else {}
+        event.email_recipient = after.get("recipient", "")
+        event.email_type = str(after.get("email_type", "")).replace("_", " ").title()
+
     if event.object_type == "daily_expense":
         before = event.before if isinstance(event.before, dict) else {}
         after = event.after if isinstance(event.after, dict) else {}
@@ -162,6 +168,11 @@ def _audit_snapshot_items(snapshot):
         "balance": "Balance",
         "id": "Record ID",
         "status": "Authentication status",
+        "recipient": "Recipient",
+        "subject": "Email subject",
+        "email_type": "Email type",
+        "delivery": "Delivery status",
+        "main_balance_names": "Main Balances",
     }
     amount_fields = {"amount", "total_money", "allocated_amount"}
     result = []
@@ -182,7 +193,11 @@ def _audit_snapshot_items(snapshot):
         elif key == "source_input_balance_id":
             value = f"Money Entry #{raw_value}" if raw_value else "Not linked"
         elif isinstance(raw_value, (dict, list)):
-            value = "Details recorded"
+            value = (
+                ", ".join(str(item) for item in raw_value)
+                if isinstance(raw_value, list)
+                else "Details recorded"
+            )
         else:
             value = str(raw_value)
         result.append(
@@ -1472,6 +1487,18 @@ def finish_sub_balance(request, sub_balance_id):
         )
         sent = False
     if sent:
+        record_email_audit_event(
+            actor=request.user,
+            owner=pocket_user,
+            recipient=pocket_user.email,
+            email_type="sub_balance_report",
+            subject=(
+                f"Sub Balance report — {sub_balance.name} — "
+                f"{sub_balance.budget_month.month_label}"
+            ),
+            budget_month=sub_balance.budget_month,
+            sub_balance=sub_balance,
+        )
         ReportEmailLog.objects.get_or_create(
             budget_month=sub_balance.budget_month, report_type=key
         )
@@ -1554,9 +1581,13 @@ def admin_dashboard(request):
 
 @login_required
 def audit_history(request):
-    events = AuditEvent.objects.filter(actor=request.user).select_related(
-        "actor", "owner"
-    )
+    event_scope = Q(actor=request.user)
+    owner = PocketUser.objects.filter(
+        Q(auth_user=request.user) | Q(email__iexact=request.user.email)
+    ).first()
+    if owner is not None:
+        event_scope |= Q(owner=owner)
+    events = AuditEvent.objects.filter(event_scope).select_related("actor", "owner")
     paginator = Paginator(events, 50)
     page_obj = paginator.get_page(request.GET.get("page"))
     for event in page_obj.object_list:
@@ -1589,10 +1620,18 @@ def admin_audit_history(request):
     date_from = request.GET.get("date_from", "")
     date_to = request.GET.get("date_to", "")
     if selected_user.isdigit():
-        events = events.filter(actor_id=int(selected_user))
+        selected_actor = get_user_model().objects.filter(
+            pk=int(selected_user)
+        ).only("email").first()
+        owner_scope = Q(owner__auth_user_id=int(selected_user))
+        if selected_actor and selected_actor.email:
+            owner_scope |= Q(owner__email__iexact=selected_actor.email)
+        events = events.filter(
+            Q(actor_id=int(selected_user)) | owner_scope
+        ).distinct()
     else:
         selected_user = ""
-    if selected_role in {"user", "admin"}:
+    if selected_role in {"user", "admin", "system"}:
         events = events.filter(actor_role=selected_role)
     else:
         selected_role = ""
@@ -1629,9 +1668,15 @@ def admin_audit_history(request):
         else:
             messages.error(request, "Enter a valid end date.")
 
-    users = get_user_model().objects.filter(
-        balance_audit_events__isnull=False
-    ).distinct().order_by("username")
+    users = (
+        get_user_model()
+        .objects.filter(
+            Q(balance_audit_events__isnull=False)
+            | Q(pocket_user_profile__balance_audit_events__isnull=False)
+        )
+        .distinct()
+        .order_by("username")
+    )
     paginator = Paginator(events, 50)
     page_obj = paginator.get_page(request.GET.get("page"))
     for event in page_obj.object_list:
@@ -1653,7 +1698,7 @@ def admin_audit_history(request):
             "selected_sub_balance": selected_sub_balance,
             "date_from": date_from,
             "date_to": date_to,
-            "roles": (("user", "User"), ("admin", "Admin")),
+            "roles": (("user", "User"), ("admin", "Admin"), ("system", "System")),
             "actions": AuditEvent.ACTION_CHOICES,
         },
     )
@@ -2309,6 +2354,14 @@ def dashboard(request):
                     )
                     sent = False
                 if sent:
+                    record_email_audit_event(
+                        actor=request.user,
+                        owner=budget_month.user,
+                        recipient=budget_month.user.email,
+                        email_type="budget_estimate",
+                        subject=f"Budget estimate — {budget_month.month_label}",
+                        budget_month=budget_month,
+                    )
                     messages.success(
                         request,
                         f"Budget estimates sent to {budget_month.user.email}.",
@@ -2681,6 +2734,14 @@ def dashboard(request):
                 )
                 sent = False
             if sent:
+                record_email_audit_event(
+                    actor=request.user,
+                    owner=budget_month.user,
+                    recipient=budget_month.user.email,
+                    email_type="finish_month_report",
+                    subject=f"Finish report — {budget_month.month_label}",
+                    budget_month=budget_month,
+                )
                 ReportEmailLog.objects.get_or_create(
                     budget_month=budget_month,
                     report_type=ReportEmailLog.FINISH,
@@ -2780,7 +2841,13 @@ def dashboard(request):
         if month_id:
             summary_month = month_qs.filter(pk=month_id).first()
         elif budget_months.exists():
-            summary_month = budget_months.first()
+            today = timezone.localdate()
+            summary_month = month_qs.filter(
+                year=today.year,
+                month=today.month,
+            ).order_by("-created_at", "-pk").first()
+            if summary_month is None:
+                summary_month = budget_months.first()
 
         if summary_month:
             create_default_period_categories(summary_month)
@@ -2921,6 +2988,20 @@ def reports(request):
                 )
                 sent = False
             if sent:
+                record_email_audit_event(
+                    actor=request.user,
+                    owner=user,
+                    recipient=user.email,
+                    email_type="manual_monthly_report",
+                    subject=f"Monthly report — {selected_month.month_label}",
+                    budget_months=list(
+                        BudgetMonth.objects.filter(
+                            user=user,
+                            year=selected_month.year,
+                            month=selected_month.month,
+                        ).order_by("id")
+                    ),
+                )
                 ReportEmailLog.objects.get_or_create(
                     budget_month=selected_month,
                     report_type=ReportEmailLog.MONTHLY_FULL,
@@ -3012,6 +3093,17 @@ def reports(request):
                             )
                             sent = False
                         if sent:
+                            record_email_audit_event(
+                                actor=request.user,
+                                owner=report_owner,
+                                recipient=report_owner.email,
+                                email_type="selected_monthly_report",
+                                subject=(
+                                    f"Selected report — "
+                                    f"{report_dataset['month']}"
+                                ),
+                                budget_months=list(selected_balances),
+                            )
                             for selected_balance in selected_balances:
                                 ReportEmailLog.objects.get_or_create(
                                     budget_month=selected_balance,
