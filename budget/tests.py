@@ -89,8 +89,55 @@ class AuthenticationAuditTests(TestCase):
         self.assertContains(history, "User Login")
         self.assertContains(history, "Auth Audit User logged in")
         self.assertContains(
-            history, date_format(event.created_at, "j M Y · g:i A")
+            history,
+            date_format(timezone.localtime(event.created_at), "j M Y · g:i A"),
         )
+
+    def test_audit_history_uses_yangon_time_for_display_and_date_filters(self):
+        timestamp = timezone.make_aware(
+            datetime(2026, 12, 16, 20, 0),
+            timezone=timezone.get_fixed_timezone(0),
+        )
+        event = AuditEvent.objects.create(
+            actor=self.user,
+            actor_name=self.user.username,
+            actor_role="user",
+            owner=self.profile,
+            owner_name=self.profile.name,
+            owner_email=self.profile.email,
+            action="user_login",
+            object_type="authentication",
+            object_id=self.user.pk,
+            object_label="Audit Boundary logged in",
+        )
+        AuditEvent.objects.filter(pk=event.pk).update(created_at=timestamp)
+
+        self.client.force_login(self.user)
+        history = self.client.get(reverse("budget:audit_history"))
+        self.assertContains(
+            history,
+            date_format(timezone.localtime(timestamp), "j M Y · g:i A"),
+        )
+
+        admin = User.objects.create_user(
+            username="audit-time-admin",
+            email="audit-time-admin@example.com",
+            password="Passw0rd!x",
+            is_staff=True,
+        )
+        self.client.force_login(admin)
+        local_date = "2026-12-17"
+        filtered_history = self.client.get(
+            reverse("budget:admin_audit_history"),
+            {"date_from": local_date, "date_to": local_date},
+        )
+        self.assertContains(filtered_history, "Audit Boundary logged in")
+
+        utc_date_history = self.client.get(
+            reverse("budget:admin_audit_history"),
+            {"date_from": "2026-12-16", "date_to": "2026-12-16"},
+        )
+        self.assertNotContains(utc_date_history, "Audit Boundary logged in")
 
     def test_logout_is_recorded_before_the_session_is_cleared(self):
         self.client.force_login(self.user)
