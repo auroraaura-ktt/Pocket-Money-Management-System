@@ -1,6 +1,7 @@
 """Views for Pocket Money Management System."""
 
 import logging
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 from urllib.parse import urlencode
@@ -58,6 +59,7 @@ from budget.services.automated_email_service import (
     send_category_report_email,
 )
 from budget.services.category_service import create_default_period_categories
+from budget.services.matching_service import compare_text, day_range, meaningful_tokens, normalized_phrase
 from budget.services.allocation_service import (
     allocated_amount_for_entry,
     available_amount_for_entry,
@@ -1773,6 +1775,45 @@ def dashboard(request):
                 if expense_month_id
                 else month_qs.first()
             )
+    if tab == "how-much":
+        analysis_month_key = request.GET.get("analysis_month", "")
+        month_options = list(month_qs.order_by().values("year", "month").distinct().order_by("-year", "-month"))
+        analysis_month_choices = [
+            {"key": f"{item['year']:04d}-{item['month']:02d}", "label": f"{settings.MONTH_NAMES[item['month']]} {item['year']}", "year": item["year"], "month": item["month"]}
+            for item in month_options
+        ]
+        if not analysis_month_key:
+            today = timezone.localdate()
+            current_month = month_qs.filter(year=today.year, month=today.month).order_by("-created_at", "-id").first()
+            default_month = current_month or month_qs.order_by("-year", "-month", "-created_at", "-id").first()
+            if default_month:
+                analysis_month_key = f"{default_month.year:04d}-{default_month.month:02d}"
+        try:
+            analysis_year_int, analysis_month_int = (int(part) for part in analysis_month_key.split("-", 1))
+            analysis_month_valid = 1 <= analysis_month_int <= 12
+        except (TypeError, ValueError):
+            analysis_year_int = analysis_month_int = None
+            analysis_month_valid = False
+        analysis_balance_choices = month_qs.filter(year=analysis_year_int, month=analysis_month_int).order_by("name", "id") if analysis_month_valid else month_qs.none()
+        requested_balance_id = request.GET.get("main_balance_id", "all")
+        if requested_balance_id == "all":
+            selected_analysis_months = list(analysis_balance_choices)
+        else:
+            selected_balance = analysis_balance_choices.filter(pk=requested_balance_id).first()
+            selected_analysis_months = [selected_balance] if selected_balance else []
+        selected_analysis_balance_ids = [str(item.pk) for item in selected_analysis_months]
+        selected_analysis_balance_key = requested_balance_id if requested_balance_id == "all" or any(str(item.pk) == requested_balance_id for item in selected_analysis_months) else "all"
+        selected_expense_month = selected_analysis_months[0] if selected_analysis_months else None
+        analysis_year = str(analysis_year_int) if analysis_month_valid else ""
+        analysis_month_num = str(analysis_month_int) if analysis_month_valid else ""
+    else:
+        analysis_month_key = analysis_year = analysis_month_num = ""
+        selected_analysis_balance_ids = []
+        selected_analysis_balance_key = "all"
+        selected_analysis_months = []
+        analysis_month_choices = []
+        analysis_balance_choices = month_qs.none()
+    all_analysis_balance_choices = month_qs.order_by("year", "month", "name", "id") if tab == "how-much" else month_qs.none()
     requested_sub_balance_id = request.GET.get("sub_balance")
     if action in {"add_expense", "update_expense", "create_expense_category"}:
         requested_sub_balance_id = (
@@ -2853,6 +2894,266 @@ def dashboard(request):
             create_default_period_categories(summary_month)
             summary_report = generate_monthly_report(summary_month.id)
 
+    how_much_groups = []
+    how_much_totals = {"budget": Decimal("0"), "actual": Decimal("0"), "remaining": Decimal("0")}
+    if tab == "how-much" and selected_analysis_months:
+        from collections import defaultdict
+        actual_rows = DailyExpense.objects.filter(
+            budget_month__in=selected_analysis_months,
+        ).select_related("category").order_by("expense_date", "id")
+        budget_qs = BudgetCategory.objects.filter(budget_month__in=selected_analysis_months)
+        budgets = list(budget_qs.order_by("name", "id"))
+        # Zero or blank estimates are not planned budgets. Keep those actuals
+        # in the unbudgeted view instead of labeling them Over Budget.
+        budgets = [budget for budget in budgets if (budget.estimated_amount or Decimal("0")) > 0]
+        budget_groups = []
+        for budget in budgets:
+            matches = []
+            for group in budget_groups:
+                result = compare_text(" ".join(item.name for item in group["budgets"]), budget.name)
+                if result and result["confidence"] >= 0.8:
+                    matches.append((result["confidence"], group))
+            matches.sort(key=lambda item: item[0], reverse=True)
+            if matches:
+                group = matches[0][1]
+            else:
+                group = {"budgets": []}
+                budget_groups.append(group)
+            group["budgets"].append(budget)
+        # Aggregate each transaction by its original category and note. Candidate
+        # matching is run once per transaction and accepted only when it has a
+        # unique strong best budget, so no transaction can be double-counted.
+        actual_groups = []
+        for row in actual_rows:
+            category_name = row.category.name
+            category_days = day_range(category_name)
+            row_text = " ".join(part for part in (category_name, row.note or "") if part)
+            matching_groups = []
+            for existing in actual_groups:
+                category_matches = []
+                for existing_name in existing["names"]:
+                    # Keep WiFi purpose spending distinct from other fee
+                    # categories such as Public Transportation (Fee + Tanzar).
+                    if ("wifi" in meaningful_tokens(category_name)) != ("wifi" in meaningful_tokens(existing_name)):
+                        continue
+                    existing_days = day_range(existing_name)
+                    if category_days and category_days == existing_days:
+                        category_match = {"confidence": 1.2, "reason": "Same day range", "evidence": f"Days {category_days[0]}-{category_days[1]}"}
+                    else:
+                        category_match = compare_text(existing_name, category_name)
+                    if category_match and category_match["confidence"] >= 0.8 and category_match["reason"] != "Shared word":
+                        category_matches.append(category_match)
+                match = max(category_matches, key=lambda result: result["confidence"]) if category_matches else None
+                # Group by category names. Notes still participate in budget
+                # matching below, but cannot merge separate spending groups.
+                if match:
+                    matching_groups.append((match["confidence"], existing, match))
+            matching_groups.sort(key=lambda item: item[0], reverse=True)
+            if matching_groups:
+                _, group, _ = matching_groups[0]
+            else:
+                group = {"name": category_name, "names": set(), "text_parts": [], "text": "", "amount": Decimal("0"), "records": []}
+                actual_groups.append(group)
+            group["names"].add(category_name)
+            group["text_parts"].append(row_text)
+            group["text"] = " ".join(group["text_parts"])
+            group["amount"] += abs(row.amount)
+            group["records"].append(row)
+        actuals = [{**group, "text": " ".join(group["text_parts"])} for group in actual_groups]
+        actual_only_balance = not budgets
+        claimed_budget = defaultdict(list)
+        unbudgeted = []
+        for actual in actuals:
+            candidates = []
+            for budget_group in budget_groups:
+                group_budgets = budget_group["budgets"]
+                group_text = " ".join(item.name for item in group_budgets)
+                # A category-level exact/normalized match takes precedence over
+                # incidental phrases found in a long transaction note.
+                actual_category_phrases = {normalized_phrase(name) for name in actual["names"]}
+                exact_budget = next((item for item in group_budgets if normalized_phrase(item.name) and normalized_phrase(item.name) in actual_category_phrases), None)
+                if exact_budget:
+                    result = {"confidence": 2.0, "reason": "Exact category phrase", "evidence": normalized_phrase(exact_budget.name)}
+                else:
+                    result = compare_text(group_text, actual["text"])
+                if result:
+                    candidates.append((result["confidence"], budget_group, result))
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            if candidates and candidates[0][0] >= 0.8:
+                _, budget_group, match = candidates[0]
+                claimed_budget[id(budget_group)].append((actual, match))
+            elif candidates:
+                best = candidates[0]
+                unbudgeted.append((actual, best[2]))
+            else:
+                unbudgeted.append((actual, None))
+
+        for budget_group in budget_groups:
+            group_budgets = budget_group["budgets"]
+            matches = claimed_budget.get(id(budget_group), [])
+            amount = sum((actual["amount"] for actual, _ in matches), Decimal("0"))
+            planned = sum((item.estimated_amount or Decimal("0") for item in group_budgets), Decimal("0"))
+            pct = float(amount / planned * 100) if planned else (100.0 if amount else 0.0)
+            status = "No Spending" if not amount else ("Budget Reached" if amount == planned else ("Over Budget" if amount > planned else "Within Budget"))
+            evidence = matches[0][1] if matches else None
+            match_info = evidence
+            matched_records = [record for actual, _ in matches for record in actual["records"]]
+            actual_by_category = defaultdict(lambda: Decimal("0"))
+            for record in matched_records:
+                actual_by_category[record.category.name] += abs(record.amount)
+            actual_names = sorted({name for actual, _ in matches for name in actual["names"]})
+            is_multi_category = len(group_budgets) > 1 or len(actual_names) > 1
+            if not is_multi_category:
+                title = group_budgets[0].name
+            else:
+                all_names = [item.name for item in group_budgets] + actual_names
+                common_words = set(meaningful_tokens(all_names[0])) if all_names else set()
+                for category_name in all_names[1:]:
+                    common_words.intersection_update(meaningful_tokens(category_name))
+                evidence_words = meaningful_tokens(match_info["evidence"]) if match_info else []
+                if len(evidence_words) >= 2 and set(evidence_words).issubset(common_words):
+                    title = " ".join(evidence_words).title()
+                elif common_words:
+                    title = sorted(common_words, key=lambda word: (word != "day", word))[0].title()
+                else:
+                    word_counts = defaultdict(int)
+                    for category_name in all_names:
+                        for word in set(meaningful_tokens(category_name)):
+                            word_counts[word] += 1
+                    shared_candidate = sorted(word_counts.items(), key=lambda item: (-item[1], item[0]))
+                    if shared_candidate and shared_candidate[0][1] >= 2:
+                        title = shared_candidate[0][0].title()
+                    else:
+                        title = "Related"
+            how_much_groups.append({"name": title, "budget_name": ", ".join(item.name for item in group_budgets), "budget_records": [{"name": item.name, "amount": item.estimated_amount or Decimal("0")} for item in group_budgets], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": planned, "actual": amount, "remaining": planned-amount, "percentage": pct, "status": status, "records": matched_records, "match_reason": match_info["reason"] if match_info else "No actual match", "match_evidence": match_info["evidence"] if match_info else ""})
+        grouped_unbudgeted = []
+        for actual, suggestion in unbudgeted:
+            possible_groups = []
+            for existing in grouped_unbudgeted:
+                category_overlap = any(
+                    normalized_phrase(name) == normalized_phrase(existing_name)
+                    for name in actual["names"]
+                    for existing_name in existing["names"]
+                )
+                match = (
+                    {"confidence": 2.0, "reason": "Exact category phrase", "evidence": next(iter(actual["names"]))}
+                    if category_overlap
+                    else compare_text(existing["text"], actual["text"])
+                )
+                if match and match["confidence"] >= 0.8 and match["reason"] != "Shared word":
+                    possible_groups.append((match["confidence"], existing, match))
+            if possible_groups:
+                _, group, match = max(possible_groups, key=lambda item: item[0])
+                group["names"].update(actual["names"])
+                group["text_parts"].extend(actual["text_parts"])
+                group["text"] = " ".join(group["text_parts"])
+                group["amount"] += actual["amount"]
+                group["records"].extend(actual["records"])
+                group["group_title"] = match["evidence"].title()
+                if not group["suggestion"]:
+                    group["suggestion"] = suggestion
+            else:
+                grouped_unbudgeted.append({
+                    **actual,
+                    "group_title": actual["name"],
+                    "suggestion": suggestion,
+                })
+
+        for actual in grouped_unbudgeted:
+            suggestion = actual["suggestion"]
+            actual_by_category = defaultdict(lambda: Decimal("0"))
+            for record in actual["records"]:
+                actual_by_category[record.category.name] += abs(record.amount)
+            actual_names = sorted(actual["names"])
+            shared_actual_words = set(meaningful_tokens(actual_names[0])) if actual_names else set()
+            for actual_name in actual_names[1:]:
+                shared_actual_words.intersection_update(meaningful_tokens(actual_name))
+            if actual_only_balance:
+                title = "Unbudget"
+            elif actual.get("group_title") and len(actual_names) > 1:
+                title = actual["group_title"]
+            elif len(actual_names) > 1 and shared_actual_words:
+                title = sorted(shared_actual_words, key=lambda word: (word != "day", word))[0].title()
+            elif len(actual_names) > 1:
+                word_counts = defaultdict(int)
+                for category_name in actual_names:
+                    for word in set(meaningful_tokens(category_name)):
+                        word_counts[word] += 1
+                shared_candidate = sorted(word_counts.items(), key=lambda item: (-item[1], item[0]))
+                title = shared_candidate[0][0].title() if shared_candidate and shared_candidate[0][1] >= 2 else "Related"
+            elif suggestion and suggestion["evidence"]:
+                title = suggestion["evidence"].title()
+            else:
+                title = actual["name"]
+            how_much_groups.append({"name": title, "budget_name": "—", "budget_records": [], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": Decimal("0"), "actual": actual["amount"], "remaining": -actual["amount"], "percentage": 0, "status": "Unbudgeted", "is_actual_group": actual_only_balance, "records": actual["records"], "match_reason": ("Grouped by matching category or note phrases" if actual_only_balance else (suggestion["reason"] if suggestion else "No confident match")), "match_evidence": "" if actual_only_balance else (suggestion["evidence"] if suggestion else "")})
+
+        # When the selected balances have estimates, put all remaining actual
+        # spend in one Unbudget card while retaining category and record detail.
+        if grouped_unbudgeted:
+            unbudget_cards = [group for group in how_much_groups if group["status"] == "Unbudgeted"]
+            if unbudget_cards:
+                combined_categories = defaultdict(lambda: Decimal("0"))
+                combined_names = set()
+                combined_records = []
+                combined_actual = Decimal("0")
+                for group in unbudget_cards:
+                    combined_actual += group["actual"]
+                    combined_names.update(group["actual_names"])
+                    combined_records.extend(group["records"])
+                    for category in group["actual_breakdown"]:
+                        combined_categories[category["name"]] += category["amount"]
+                how_much_groups = [group for group in how_much_groups if group["status"] != "Unbudgeted"]
+                how_much_groups.append({
+                    "name": "Unbudget",
+                    "budget_name": "—",
+                    "budget_records": [],
+                    "actual_breakdown": [{"name": name, "amount": amount} for name, amount in sorted(combined_categories.items())],
+                    "actual_names": sorted(combined_names),
+                    "budget": Decimal("0"),
+                    "actual": combined_actual,
+                    "remaining": -combined_actual,
+                    "percentage": 0,
+                    "status": "Unbudgeted",
+                    "is_actual_group": actual_only_balance,
+                    "records": combined_records,
+                    "match_reason": "Actual spending without a matching budget",
+                    "match_evidence": "",
+                })
+        # Header totals come directly from the selected budget rows and raw
+        # transaction rows, never from the presentation groups. This keeps the
+        # remaining figure correct when matching combines or relabels groups.
+        how_much_totals["budget"] = sum((budget.estimated_amount or Decimal("0") for budget in budgets), Decimal("0"))
+        how_much_totals["actual"] = sum((abs(row.amount) for row in actual_rows), Decimal("0"))
+        how_much_totals["budget_record_count"] = len(budgets)
+        how_much_totals["actual_record_count"] = len(actual_rows)
+        how_much_totals["grouped_actual"] = sum(
+            (group["actual"] for group in how_much_groups), Decimal("0")
+        )
+        how_much_totals["remaining"] = how_much_totals["budget"] - how_much_totals["actual"]
+        how_much_totals["main_balance_money"] = sum((item.total_money or Decimal("0") for item in selected_analysis_months), Decimal("0"))
+        how_much_totals["all_actual"] = sum(
+            (abs(row.amount) for row in DailyExpense.objects.filter(budget_month__in=selected_analysis_months)),
+            Decimal("0"),
+        )
+        how_much_totals["main_balance_remaining"] = (
+            how_much_totals["main_balance_money"] - how_much_totals["all_actual"]
+        )
+        how_much_totals["main_balance_percentage"] = (
+            float(how_much_totals["all_actual"] / how_much_totals["main_balance_money"] * 100)
+            if how_much_totals["main_balance_money"] else 0
+        )
+        how_much_totals["percentage"] = float(how_much_totals["actual"] / how_much_totals["budget"] * 100) if how_much_totals["budget"] else 0
+        how_much_totals["matched_count"] = sum(1 for g in how_much_groups if g["budget"] and g["actual"])
+        how_much_totals["unbudgeted_count"] = sum(1 for g in how_much_groups if g["status"] in {"Unbudgeted", "Suggested match"})
+        how_much_tabs = {
+            "groups": sum(1 for g in how_much_groups if (g["budget"] and g["actual"]) or g.get("is_actual_group")),
+            "unspent": sum(1 for g in how_much_groups if g["status"] == "No Spending"),
+            "unbudgeted": sum(1 for g in how_much_groups if g["status"] in {"Unbudgeted", "Suggested match"}),
+            "overspent": sum(1 for g in how_much_groups if g["status"] == "Over Budget"),
+        }
+    else:
+        how_much_tabs = {"groups": 0, "unspent": 0, "unbudgeted": 0, "overspent": 0}
+
     period_budget_month_id = period_budget_form["budget_month"].value()
     custom_budget_month_id = custom_budget_form["budget_month"].value()
     period_budget_selected_month = (
@@ -2931,6 +3232,15 @@ def dashboard(request):
             "expense_debug_rows": expense_debug_rows,
             "summary_month": summary_month,
             "summary_report": summary_report,
+            "how_much_groups": how_much_groups,
+            "how_much_totals": how_much_totals,
+            "how_much_tabs": how_much_tabs,
+            "analysis_month_key": analysis_month_key,
+            "selected_analysis_balance_ids": selected_analysis_balance_ids,
+            "selected_analysis_balance_key": selected_analysis_balance_key,
+            "analysis_month_choices": analysis_month_choices,
+            "analysis_balance_choices": analysis_balance_choices,
+            "all_analysis_balance_choices": all_analysis_balance_choices,
         },
     )
 

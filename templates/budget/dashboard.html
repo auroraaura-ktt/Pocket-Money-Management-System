@@ -13,6 +13,7 @@
         <a href="?tab=budget" class="px-5 py-3 font-medium border-b-2 -mb-px transition {% if tab == 'budget' %}text-blue-600 border-blue-600{% else %}text-gray-500 border-transparent hover:text-blue-600{% endif %}">2. Budget</a>
         <a href="?tab=expenses" class="px-5 py-3 font-medium border-b-2 -mb-px transition {% if tab == 'expenses' %}text-blue-600 border-blue-600{% else %}text-gray-500 border-transparent hover:text-blue-600{% endif %}">3. Daily Expenses</a>
         <a href="?tab=summary" class="px-5 py-3 font-medium border-b-2 -mb-px transition {% if tab == 'summary' %}text-blue-600 border-blue-600{% else %}text-gray-500 border-transparent hover:text-blue-600{% endif %}">4. Summary</a>
+        <a href="?tab=how-much" class="px-5 py-3 font-medium border-b-2 -mb-px transition {% if tab == 'how-much' %}text-blue-600 border-blue-600{% else %}text-gray-500 border-transparent hover:text-blue-600{% endif %}">5. How Much</a>
     </div>
 
     {% if tab == 'setup' %}
@@ -507,6 +508,72 @@
         </dialog>
     </div>
 
+    {% elif tab == 'how-much' %}
+    <section class="space-y-5">
+        <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-5">
+            <div class="flex flex-col gap-4 xl:flex-row xl:items-start">
+                <div class="xl:w-52 xl:shrink-0"><p class="text-xs font-bold uppercase tracking-[0.16em] text-blue-600">Budget analysis</p><h2 class="mt-1 text-2xl font-bold tracking-tight text-slate-900">How Much</h2><p class="mt-1 text-sm text-slate-500">Compare your plan with recorded spending.</p></div>
+                <form method="get" class="min-w-0 flex-1 space-y-3">
+                    <input type="hidden" name="tab" value="how-much">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div><label for="how-much-month" class="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">1. Choose a month</label><select id="how-much-month" name="analysis_month" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required><option value="">Select a month...</option>{% for item in analysis_month_choices %}<option value="{{ item.key }}" {% if item.key == analysis_month_key %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select></div>
+                        <div><label for="how-much-main-balance" class="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">2. Choose a Main Balance</label><select id="how-much-main-balance" name="main_balance_id" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" {% if not analysis_month_key %}disabled{% endif %}><option value="all" data-all-balances="true" {% if selected_analysis_balance_key == 'all' %}selected{% endif %}>All Main Balances</option>{% for bm in all_analysis_balance_choices %}<option value="{{ bm.id }}" data-month-key="{{ bm.year|stringformat:'04d' }}-{{ bm.month|stringformat:'02d' }}" {% if selected_analysis_balance_key == bm.id|stringformat:'s' %}selected{% endif %}>{{ bm.name|default:bm.month_label }}</option>{% endfor %}</select></div>
+                    </div>
+                </form>
+            </div>
+        </div>
+        <div class="rounded-2xl border border-indigo-100 bg-gradient-to-r from-indigo-50 via-white to-blue-50 p-4 shadow-sm md:p-5">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2"><h3 class="text-sm font-semibold text-slate-800">Main Balance · All Recorded Spending</h3><span class="rounded-full bg-white/80 px-2.5 py-1 text-xs font-medium text-indigo-700">{{ how_much_totals.main_balance_percentage|floatformat:1 }}% spent</span></div>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div class="rounded-xl border border-white bg-white/90 p-4"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">Main Balance total</p><p class="mt-2 text-xl font-bold tracking-tight text-slate-900">{{ how_much_totals.main_balance_money|mmk }}</p></div>
+                    <div class="rounded-xl border border-white bg-white/90 p-4"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">All actual spending</p><p class="mt-2 text-xl font-bold tracking-tight text-slate-900">− {{ how_much_totals.all_actual|mmk }}</p></div>
+                    <div class="rounded-xl border border-green-200 bg-green-50 p-4"><p class="text-xs font-medium uppercase tracking-wide text-green-700">Balance remaining</p><p class="mt-2 text-xl font-bold tracking-tight text-green-900">{{ how_much_totals.main_balance_remaining|mmk }}</p></div>
+                </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">Budget estimate · {{ how_much_totals.budget_record_count }} records</p><p class="mt-2 text-lg font-bold text-slate-900">{{ how_much_totals.budget|mmk }}</p></div>
+            <div class="rounded-xl border border-blue-100 bg-blue-50/70 p-4 shadow-sm"><p class="text-xs font-medium uppercase tracking-wide text-blue-700">Actual · selected period · {{ how_much_totals.actual_record_count }} records</p><p class="mt-2 text-lg font-bold text-blue-950">{{ how_much_totals.actual|mmk }}</p><p class="mt-1 text-xs text-blue-700">{{ how_much_totals.percentage|floatformat:1 }}% of estimate</p></div>
+            <div class="rounded-xl border {% if how_much_totals.remaining < 0 %}border-red-200 bg-red-50{% else %}border-green-200 bg-green-50{% endif %} p-4 shadow-sm"><p class="text-xs font-medium uppercase tracking-wide text-slate-600">Remaining budget</p><p class="mt-2 text-lg font-bold {% if how_much_totals.remaining < 0 %}text-red-800{% else %}text-green-800{% endif %}">{{ how_much_totals.remaining|mmk }}</p></div>
+            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">Matched groups</p><p class="mt-2 text-lg font-bold text-slate-900">{{ how_much_totals.matched_count }}</p></div>
+            <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">Unbudgeted groups</p><p class="mt-2 text-lg font-bold text-slate-900">{{ how_much_totals.unbudgeted_count }}</p></div>
+        </div>
+        <div class="space-y-3">
+        <div class="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="tablist" aria-label="How Much category groups">
+            <button type="button" role="tab" aria-selected="true" data-how-much-tab="all" class="rounded-lg border border-blue-600 bg-white px-3.5 py-2 text-sm font-semibold text-blue-700 shadow-sm">All <span class="ml-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-xs">{{ how_much_groups|length }}</span></button>
+            <button type="button" role="tab" aria-selected="false" data-how-much-tab="groups" class="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-white">Groups <span class="ml-1 rounded-full bg-white px-1.5 py-0.5 text-xs">{{ how_much_tabs.groups }}</span></button>
+            <button type="button" role="tab" aria-selected="false" data-how-much-tab="unspent" class="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-white">Unspent <span class="ml-1 rounded-full bg-white px-1.5 py-0.5 text-xs">{{ how_much_tabs.unspent }}</span></button>
+            <button type="button" role="tab" aria-selected="false" data-how-much-tab="unbudgeted" class="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-white">Unbudgeted <span class="ml-1 rounded-full bg-white px-1.5 py-0.5 text-xs">{{ how_much_tabs.unbudgeted }}</span></button>
+            <button type="button" role="tab" aria-selected="false" data-how-much-tab="overspent" class="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-white">Overspent <span class="ml-1 rounded-full bg-white px-1.5 py-0.5 text-xs">{{ how_much_tabs.overspent }}</span></button>
+        </div>
+        <p data-how-much-empty class="hidden rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-gray-500">No categories in this tab for the selected period.</p>
+        {% for group in how_much_groups %}
+            <details data-how-much-card data-status="{{ group.status }}" data-actual-group="{{ group.is_actual_group|yesno:'true,false' }}" class="group rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-blue-200 hover:shadow-md">
+                <summary class="cursor-pointer list-none p-4 md:p-5">
+                    <div class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <h3 class="text-base font-semibold text-slate-900">{{ group.name }}</h3>
+                                <span class="rounded-full px-2.5 py-1 text-xs font-semibold {% if group.status == 'Over Budget' %}bg-red-100 text-red-800{% elif group.status == 'Unbudgeted' or group.status == 'Suggested match' %}bg-amber-100 text-amber-800{% elif group.status == 'No Spending' %}bg-slate-100 text-slate-700{% elif group.status == 'Budget Reached' %}bg-blue-100 text-blue-800{% else %}bg-green-100 text-green-800{% endif %}">{{ group.status }}</span>
+                            </div>
+                            <p class="mt-1.5 text-xs text-slate-500">{{ group.budget_records|length }} budget categor{{ group.budget_records|length|pluralize:'y,ies' }} · {{ group.actual_breakdown|length }} actual categor{{ group.actual_breakdown|length|pluralize:'y,ies' }}</p>
+                            <p class="mt-1 text-xs text-slate-500">{{ group.match_reason }}{% if group.match_evidence %} · “{{ group.match_evidence }}”{% endif %}</p>
+                        </div>
+                        <div class="grid grid-cols-3 gap-3 text-sm lg:min-w-[28rem]">
+                            <div class="rounded-lg bg-slate-50 px-3 py-2"><span class="block text-xs text-slate-500">Budget</span><strong class="mt-0.5 block text-slate-900">{{ group.budget|mmk }}</strong></div>
+                            <div class="rounded-lg bg-slate-50 px-3 py-2"><span class="block text-xs text-slate-500">Spent</span><strong class="mt-0.5 block text-slate-900">{{ group.actual|mmk }}</strong></div>
+                            <div class="rounded-lg px-3 py-2 {% if group.remaining < 0 %}bg-red-50{% else %}bg-green-50{% endif %}"><span class="block text-xs text-slate-500">Remaining</span><strong class="mt-0.5 block {% if group.remaining < 0 %}text-red-800{% else %}text-green-800{% endif %}">{{ group.remaining|mmk }}</strong></div>
+                        </div>
+                    </div>
+                {% if group.budget %}<div class="mt-4 h-2 overflow-hidden rounded-full bg-gray-100"><div class="h-full {% if group.percentage > 100 %}bg-red-500{% else %}bg-blue-600{% endif %}" style="width: {{ group.percentage|floatformat:0 }}%; max-width:100%"></div></div><p class="mt-1 text-right text-xs text-gray-500">{{ group.percentage|floatformat:1 }}% of budget</p>{% endif %}</summary>
+                <div class="grid grid-cols-1 gap-4 border-t border-gray-100 px-5 py-4 md:grid-cols-2">
+                    <section><h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Budget categories</h4>{% for item in group.budget_records %}<div class="flex justify-between gap-3 border-b border-gray-100 py-2 text-sm"><span class="break-words">{{ item.name }}</span><strong class="shrink-0">{{ item.amount|mmk }}</strong></div>{% empty %}<p class="text-sm text-gray-400">No matched budget category</p>{% endfor %}</section>
+                    <section><h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Actual spending by category</h4>{% for item in group.actual_breakdown %}<div class="flex justify-between gap-3 border-b border-gray-100 py-2 text-sm"><span class="break-words">{{ item.name }}</span><strong class="shrink-0">{{ item.amount|mmk }}</strong></div>{% empty %}<p class="text-sm text-gray-400">No actual spending</p>{% endfor %}</section>
+                </div>
+                {% if group.records %}<div class="border-t border-gray-100 px-5 py-3"><h4 class="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-500">Transactions</h4>{% for record in group.records %}<div class="flex justify-between gap-4 py-2 text-sm"><span>{{ record.expense_date }} · {{ record.category.name }}{% if record.note %} · {{ record.note }}{% endif %}</span><strong class="shrink-0">{{ record.amount|mmk }}</strong></div>{% endfor %}</div>{% endif %}
+            </details>
+        {% empty %}<div class="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-gray-500">No budget categories or expenses found for this period.</div>{% endfor %}
+        </div>
+    </section>
     {% elif tab == 'summary' %}
     <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-8">
         <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
@@ -1672,6 +1739,63 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 <script>
 document.addEventListener('DOMContentLoaded', () => {
+    const howMuchMonth = document.getElementById('how-much-month');
+    const howMuchBalance = document.getElementById('how-much-main-balance');
+    const updateHowMuchBalances = (resetSelection = false) => {
+        if (!howMuchMonth || !howMuchBalance) return;
+        const selectedMonth = howMuchMonth.value;
+        let availableCount = 0;
+        [...howMuchBalance.options].forEach((option) => {
+            if (option.dataset.allBalances) {
+                option.hidden = !selectedMonth;
+                return;
+            }
+            option.hidden = !selectedMonth || option.dataset.monthKey !== selectedMonth;
+            if (!option.hidden) availableCount += 1;
+        });
+        howMuchBalance.disabled = !selectedMonth || availableCount === 0;
+        if (resetSelection || howMuchBalance.selectedOptions[0]?.hidden) {
+            howMuchBalance.value = 'all';
+        }
+    };
+    howMuchMonth?.addEventListener('change', () => {
+        updateHowMuchBalances(true);
+        howMuchMonth.form?.requestSubmit();
+    });
+    howMuchBalance?.addEventListener('change', () => howMuchBalance.form?.requestSubmit());
+    updateHowMuchBalances();
+    const howMuchTabs = document.querySelectorAll('[data-how-much-tab]');
+    const howMuchCards = document.querySelectorAll('[data-how-much-card]');
+    const howMuchEmpty = document.querySelector('[data-how-much-empty]');
+    howMuchTabs.forEach((button) => button.addEventListener('click', () => {
+        const tab = button.dataset.howMuchTab;
+        let visibleCount = 0;
+        howMuchTabs.forEach((item) => {
+            const active = item === button;
+            item.setAttribute('aria-selected', active ? 'true' : 'false');
+            item.classList.toggle('bg-white', active);
+            item.classList.toggle('text-blue-700', active);
+            item.classList.toggle('border-blue-600', active);
+            item.classList.toggle('shadow-sm', active);
+            item.classList.toggle('border-transparent', !active);
+            item.classList.toggle('text-slate-600', !active);
+        });
+        howMuchCards.forEach((card) => {
+            const status = card.dataset.status;
+            const show = tab === 'all'
+                ? true
+                : tab === 'groups'
+                ? ['Within Budget', 'Budget Reached', 'Over Budget'].includes(status) || card.dataset.actualGroup === 'true'
+                : tab === 'unspent'
+                    ? status === 'No Spending'
+                    : tab === 'unbudgeted'
+                        ? ['Unbudgeted', 'Suggested match'].includes(status)
+                        : status === 'Over Budget';
+            card.hidden = !show;
+            if (show) visibleCount += 1;
+        });
+        if (howMuchEmpty) howMuchEmpty.classList.toggle('hidden', visibleCount > 0);
+    }));
     const deleteDialog = document.getElementById('delete-category-budget-dialog');
     const deleteName = document.getElementById('delete-category-budget-name');
     const confirmDelete = document.getElementById('confirm-delete-category-budget');
