@@ -26,6 +26,25 @@ class PocketUser(models.Model):
         return self.name
 
 
+class PasskeyCredential(models.Model):
+    """Public WebAuthn credential material; biometric data stays on-device."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="passkeys"
+    )
+    credential_id = models.CharField(max_length=1024, unique=True)
+    public_key = models.BinaryField()
+    sign_count = models.PositiveBigIntegerField(default=0)
+    name = models.CharField(max_length=100, default="Passkey")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+
+    def __str__(self):
+        return f"{self.name} ({self.user})"
+
+
 class Balance(models.Model):
     """A named sub-balance list a user creates to group their budget months."""
 

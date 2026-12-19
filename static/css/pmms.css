@@ -73,6 +73,7 @@ img {
     display: flex;
     flex: 0 1 auto;
     align-items: center;
+    gap: 15px;
     min-width: 0;
 }
 
@@ -83,6 +84,36 @@ img {
     max-width: 100%;
     object-fit: contain;
     object-position: left center;
+}
+
+.pmms-brand-name {
+    max-width: 205px;
+    padding-left: 15px;
+    border-left: 1px solid var(--pmms-line);
+    color: var(--pmms-navy);
+    background: linear-gradient(110deg, var(--pmms-navy), var(--pmms-blue) 58%, var(--pmms-purple));
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    font-family: Inter, "Segoe UI", Arial, sans-serif;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.35;
+    letter-spacing: -.01em;
+}
+
+.pmms-brand-visitor .pmms-brand-name {
+    max-width: none;
+    font-size: clamp(14px, 1.65vw, 22px);
+    line-height: 1.2;
+    letter-spacing: .035em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.pmms-brand-authenticated .pmms-brand-name {
+    max-width: 185px;
+    font-size: 13px;
 }
 
 .pmms-topnav {
@@ -139,9 +170,240 @@ img {
 }
 
 .pmms-actions .account-greeting {
-    padding: 8px;
-    color: var(--pmms-muted);
+    display: inline-flex;
+    min-height: 38px;
+    align-items: center;
+    padding: 0 13px;
+    border: 1px solid #e4ebf8;
+    border-radius: 999px;
+    color: #385a91;
+    background: linear-gradient(110deg, #f6f9ff, #fbf9ff);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .01em;
+}
+
+.pmms-actions .account-greeting-admin {
+    border-color: #ded5ff;
+    color: #6541b8;
+    background: linear-gradient(110deg, #f7f3ff, #f1f5ff);
+}
+
+.pmms-actions .account-menu-trigger {
+    display: grid;
+    width: 46px;
+    height: 46px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #dce7fb;
+    border-radius: 15px;
+    color: #17376e;
+    background: linear-gradient(145deg, #fff, #f2f6ff);
+    box-shadow: 0 5px 14px rgba(29, 65, 130, .09);
+    cursor: pointer;
+    transition: .2s ease;
+}
+
+.pmms-actions .account-menu-trigger:hover,
+.pmms-actions .account-menu-trigger[aria-expanded="true"] {
+    color: #fff;
+    border-color: transparent;
+    background: linear-gradient(125deg, #245cff, #8551f6);
+    box-shadow: 0 8px 20px rgba(74, 103, 231, .25);
+}
+
+.account-menu-trigger svg {
+    width: 21px;
+    height: 21px;
+    fill: currentColor;
+}
+
+.account-menu-trigger:focus-visible,
+.account-drawer button:focus-visible,
+.account-drawer a:focus-visible {
+    outline: 3px solid rgba(74, 103, 231, .35);
+    outline-offset: 3px;
+}
+
+.account-drawer-backdrop {
+    position: fixed;
+    z-index: 100;
+    inset: 0;
+    background: rgba(8, 24, 56, .42);
+    backdrop-filter: blur(3px);
+    opacity: 0;
+    transition: opacity .25s ease;
+}
+
+.account-drawer-backdrop:not([hidden]) {
+    opacity: 1;
+}
+
+.account-drawer {
+    position: fixed;
+    z-index: 101;
+    inset: 0 0 0 auto;
+    display: flex;
+    width: min(420px, 90vw);
+    flex-direction: column;
+    padding: 30px 26px 22px;
+    color: #17315f;
+    background: linear-gradient(165deg, #fff 0%, #f8faff 100%);
+    border-left: 1px solid #e4ebf8;
+    box-shadow: -18px 0 55px rgba(15, 35, 75, .2);
+    visibility: hidden;
+    transform: translateX(105%);
+    transition: transform .28s cubic-bezier(.2,.8,.2,1), visibility .28s;
+}
+
+.account-drawer.is-open {
+    visibility: visible;
+    transform: translateX(0);
+}
+
+.account-drawer-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 6px 0 24px;
+    border-bottom: 1px solid #e6edf8;
+}
+
+.account-drawer-kicker {
+    color: #6b55d9;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .13em;
+    text-transform: uppercase;
+}
+
+.account-drawer-heading h2 {
+    margin: 7px 0 5px;
+    color: #102a5c;
+    font-size: 24px;
+    font-weight: 800;
+}
+
+.account-drawer-heading p {
+    margin: 0;
+    color: #71809a;
     font-size: 13px;
+}
+
+.account-drawer-heading p strong {
+    color: #385a91;
+}
+
+.account-drawer .account-drawer-close {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    padding: 0;
+    border: 1px solid #e1e9f6;
+    border-radius: 12px;
+    color: #526887;
+    background: #fff;
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.account-drawer-links {
+    display: grid;
+    gap: 9px;
+    padding: 22px 0;
+}
+
+.account-drawer .account-drawer-links a {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr) 16px;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 12px;
+    border: 1px solid transparent;
+    border-radius: 15px;
+    color: #17376e;
+    transition: .18s ease;
+}
+
+.account-drawer .account-drawer-links a:hover {
+    border-color: #e1e8ff;
+    background: linear-gradient(110deg, #f2f6ff, #faf7ff);
+    transform: translateX(-2px);
+}
+
+.account-menu-icon {
+    display: grid;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    border-radius: 13px;
+    color: #fff;
+    background: linear-gradient(135deg, #3970ff, #8752ec);
+    box-shadow: 0 6px 14px rgba(74, 103, 231, .2);
+    font-size: 19px;
+}
+
+.account-drawer-links strong,
+.account-drawer-links small {
+    display: block;
+}
+
+.account-drawer-links strong {
+    font-size: 14px;
+    font-weight: 750;
+}
+
+.account-drawer-links small {
+    margin-top: 3px;
+    color: #7888a1;
+    font-size: 11px;
+}
+
+.account-menu-arrow {
+    color: #8594ad;
+    font-size: 24px;
+}
+
+.account-drawer-footer {
+    display: grid;
+    gap: 12px;
+    margin-top: auto;
+    padding-top: 19px;
+    border-top: 1px solid #e6edf8;
+}
+
+.account-drawer .account-logout-link {
+    display: flex;
+    min-height: 48px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 15px;
+    border: 1px solid #f4dce3;
+    border-radius: 13px;
+    color: #a32e50;
+    background: #fff7f9;
+    font-size: 14px;
+    font-weight: 750;
+    transition: .18s ease;
+}
+
+.account-drawer .account-logout-link:hover {
+    color: #fff;
+    border-color: transparent;
+    background: linear-gradient(110deg, #cc4164, #e56d80);
+}
+
+.account-drawer-footer > span {
+    color: #8996aa;
+    font-size: 11px;
+    text-align: center;
+}
+
+body.account-drawer-open {
+    overflow: hidden;
 }
 
 .pmms-actions a.primary,
@@ -287,6 +549,35 @@ img {
 
 .auth-submit:hover {
     filter: brightness(.96);
+}
+
+.passkey-add {
+    min-height: 46px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 12px;
+    color: #fff;
+    background: linear-gradient(110deg, #245cff, #8551f6);
+    box-shadow: 0 10px 24px rgba(74, 103, 231, .22);
+    font-weight: 800;
+    cursor: pointer;
+    transition: filter .2s, transform .2s, box-shadow .2s;
+}
+
+.passkey-add:hover:not(:disabled) {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+    box-shadow: 0 13px 28px rgba(74, 103, 231, .28);
+}
+
+.passkey-add:focus-visible {
+    outline: 3px solid rgba(74, 103, 231, .3);
+    outline-offset: 3px;
+}
+
+.passkey-add:disabled {
+    cursor: not-allowed;
+    opacity: .65;
 }
 
 .auth-submit:focus-visible {
@@ -1210,6 +1501,22 @@ body.pmms-dark .pmms-theme-toggle {
         height: 58px;
     }
 
+    .pmms-brand-name {
+        max-width: 170px;
+        padding-left: 10px;
+        font-size: 12px;
+    }
+
+    .pmms-brand-visitor .pmms-brand-name {
+        max-width: none;
+        font-size: clamp(14px, 1.8vw, 17px);
+    }
+
+    .pmms-brand-authenticated .pmms-brand-name {
+        max-width: 150px;
+        font-size: 11px;
+    }
+
     .pmms-topnav {
         order: 3;
         flex: 1 1 100%;
@@ -1356,6 +1663,26 @@ body.pmms-dark .pmms-theme-toggle {
 @media (max-width: 420px) {
     .pmms-brand img {
         width: 120px;
+    }
+
+    .pmms-brand {
+        gap: 9px;
+    }
+
+    .pmms-brand-name {
+        max-width: 145px;
+        padding-left: 9px;
+        font-size: 11px;
+    }
+
+    .pmms-brand-visitor .pmms-brand-name {
+        max-width: none;
+        font-size: 12px;
+    }
+
+    .pmms-brand-authenticated .pmms-brand-name {
+        max-width: 125px;
+        font-size: 10px;
     }
 
     .pmms-actions .pmms-theme-toggle {

@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Pocket Money Management System{% endblock %}</title>
     <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="stylesheet" href="{% static 'css/pmms.css' %}?v=20261204-auth">
+    <link rel="stylesheet" href="{% static 'css/pmms.css' %}?v=20261219-role-greetings">
     {% block page_styles %}{% endblock %}
     <script>
         tailwind.config = {
@@ -25,26 +25,84 @@
 <body class="min-h-screen">
 <div class="page-shell">
     <nav class="pmms-topbar {% if request.resolver_match.url_name == 'home' %}home-topbar{% endif %}">
-        <a href="{% url 'budget:home' %}" class="pmms-brand" aria-label="PMMS by K&apos;s home"><img src="{% static 'images/pmms-logo.jpg' %}" alt="PMMS by K&apos;s"></a>
+        <a href="{% url 'budget:home' %}" class="pmms-brand {% if request.user.is_authenticated %}pmms-brand-authenticated{% else %}pmms-brand-visitor{% endif %}" aria-label="PMMS by K&apos;s home"><img src="{% static 'images/pmms-logo.jpg' %}" alt="PMMS by K&apos;s"><span class="pmms-brand-name">{% if request.user.is_authenticated %}Pocket Money Management System{% else %}Pocket Money Management System by K&apos;s{% endif %}</span></a>
+        {% if request.user.is_authenticated and request.user.is_staff %}
+        <div class="pmms-topnav"><a href="{% url 'budget:admin_dashboard' %}" class="pmms-topnav-link {% if request.resolver_match.url_name == 'admin_dashboard' %}active{% endif %}"><span aria-hidden="true">&#9881;</span> Admin Dashboard</a></div>
+        {% elif request.user.is_authenticated %}
         <div class="pmms-topnav"><a href="{% url 'budget:home' %}" class="pmms-topnav-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}"><span aria-hidden="true">&#8962;</span> Home</a>
         <a href="{% url 'budget:dashboard' %}" class="pmms-topnav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}"><span aria-hidden="true">&#9635;</span> Dashboard</a>
         <a href="{% url 'budget:reports' %}" class="pmms-topnav-link {% if request.resolver_match.url_name == 'reports' %}active{% endif %}"><span aria-hidden="true">&#9639;</span> Reports</a></div>
+        {% else %}
+        <div class="pmms-topnav" aria-hidden="true"></div>
+        {% endif %}
 
         <div class="pmms-actions">
             {% if request.user.is_authenticated %}
-                <span class="account-greeting">Hi, {{ request.user.username }}</span>
-                {% if request.user.is_staff %}
-                <a href="{% url 'budget:admin_dashboard' %}" class="admin-link {% if request.resolver_match.url_name == 'admin_dashboard' %}active{% endif %}">Admin</a>
-                <a href="{% url 'budget:admin_audit_history' %}" class="pmms-action-link">All Audit History</a>
-                {% endif %}
-                <a href="{% url 'budget:audit_history' %}" class="pmms-action-link">My Audit History</a>
-                <a href="{% url 'budget:change_password' %}" class="pmms-action-link">Change Password</a>
-                <a href="{% url 'budget:logout' %}" class="pmms-action-link">Logout</a>
+                <span class="account-greeting{% if request.user.is_staff %} account-greeting-admin{% endif %}">{% if request.user.is_staff %}Administrator · {% else %}Welcome, {% endif %}{{ request.user.get_full_name|default:request.user.username|cut:"_"|title }}</span>
+                <button type="button" class="account-menu-trigger" id="account-menu-trigger"
+                    aria-label="Open account menu" aria-controls="account-drawer" aria-expanded="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+                </button>
             {% else %}
                 <a href="{% url 'budget:login' %}" class="pmms-action-link">Login</a>
             {% endif %}
         </div>
     </nav>
+
+    {% if request.user.is_authenticated %}
+    <div class="account-drawer-backdrop" id="account-drawer-backdrop" hidden></div>
+    <aside class="account-drawer" id="account-drawer" role="dialog" aria-modal="true"
+        aria-labelledby="account-drawer-title" aria-hidden="true" tabindex="-1">
+        <div class="account-drawer-heading">
+            <div>
+                <span class="account-drawer-kicker">Your account</span>
+                <h2 id="account-drawer-title">Account menu</h2>
+                <p>{% if request.user.is_staff %}Administrator account · {% else %}User account · {% endif %}<strong>{{ request.user.get_full_name|default:request.user.username|cut:"_"|title }}</strong></p>
+            </div>
+            <button type="button" class="account-drawer-close" id="account-drawer-close" aria-label="Close account menu">&times;</button>
+        </div>
+        <nav class="account-drawer-links" aria-label="Account options">
+            <a href="{% url 'budget:audit_history' %}">
+                <span class="account-menu-icon" aria-hidden="true">&#9776;</span>
+                <span><strong>My Audit History</strong><small>Review activity on your account</small></span>
+                <span class="account-menu-arrow" aria-hidden="true">&#8250;</span>
+            </a>
+            <a href="{% url 'budget:passkey_settings' %}">
+                <span class="account-menu-icon" aria-hidden="true">&#9672;</span>
+                <span><strong>Passkeys</strong><small>Manage secure device sign-in</small></span>
+                <span class="account-menu-arrow" aria-hidden="true">&#8250;</span>
+            </a>
+            <a href="{% url 'budget:change_password' %}">
+                <span class="account-menu-icon" aria-hidden="true">&#128274;</span>
+                <span><strong>Change Password</strong><small>Update your password</small></span>
+                <span class="account-menu-arrow" aria-hidden="true">&#8250;</span>
+            </a>
+            {% if request.user.is_staff %}
+            <a href="{% url 'budget:admin_dashboard' %}">
+                <span class="account-menu-icon" aria-hidden="true">&#9881;</span>
+                <span><strong>Admin Dashboard</strong><small>Manage the system</small></span>
+                <span class="account-menu-arrow" aria-hidden="true">&#8250;</span>
+            </a>
+            <a href="{% url 'budget:admin_users' %}">
+                <span class="account-menu-icon" aria-hidden="true">&#9823;</span>
+                <span><strong>Manage Users</strong><small>Accounts and access</small></span>
+                <span class="account-menu-arrow" aria-hidden="true">&#8250;</span>
+            </a>
+            <a href="{% url 'budget:admin_audit_history' %}">
+                <span class="account-menu-icon" aria-hidden="true">&#9776;</span>
+                <span><strong>All Audit History</strong><small>View system activity</small></span>
+                <span class="account-menu-arrow" aria-hidden="true">&#8250;</span>
+            </a>
+            {% endif %}
+        </nav>
+        <div class="account-drawer-footer">
+            <a href="{% url 'budget:logout' %}" class="account-logout-link">
+                <span aria-hidden="true">&#10140;</span> Log out
+            </a>
+            <span>Your account is protected</span>
+        </div>
+    </aside>
+    {% endif %}
 
     {% if messages %}
     <div class="max-w-7xl mx-auto px-4 md:px-8 pt-4">
@@ -187,6 +245,61 @@
             });
         }());
     </script>
+
+    {% if request.user.is_authenticated %}
+    <script>
+    (() => {
+        const trigger = document.getElementById('account-menu-trigger');
+        const drawer = document.getElementById('account-drawer');
+        const backdrop = document.getElementById('account-drawer-backdrop');
+        const closeButton = document.getElementById('account-drawer-close');
+        const focusableSelector = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+        let backdropCloseTimer;
+        const openMenu = () => {
+            window.clearTimeout(backdropCloseTimer);
+            backdrop.hidden = false;
+            requestAnimationFrame(() => drawer.classList.add('is-open'));
+            drawer.setAttribute('aria-hidden', 'false');
+            trigger.setAttribute('aria-expanded', 'true');
+            document.body.classList.add('account-drawer-open');
+            closeButton.focus();
+        };
+        const closeMenu = () => {
+            drawer.classList.remove('is-open');
+            drawer.setAttribute('aria-hidden', 'true');
+            trigger.setAttribute('aria-expanded', 'false');
+            document.body.classList.remove('account-drawer-open');
+            backdropCloseTimer = window.setTimeout(() => { backdrop.hidden = true; }, 280);
+            trigger.focus();
+        };
+        trigger.addEventListener('click', () => {
+            if (trigger.getAttribute('aria-expanded') === 'true') closeMenu();
+            else openMenu();
+        });
+        closeButton.addEventListener('click', closeMenu);
+        backdrop.addEventListener('click', closeMenu);
+        document.addEventListener('keydown', event => {
+            if (drawer.getAttribute('aria-hidden') === 'true') return;
+            if (event.key === 'Escape') {
+                closeMenu();
+                return;
+            }
+            if (event.key === 'Tab') {
+                const items = [...drawer.querySelectorAll(focusableSelector)];
+                const first = items[0];
+                const last = items[items.length - 1];
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        });
+    })();
+    </script>
+    {% endif %}
 
 </body>
 </html>

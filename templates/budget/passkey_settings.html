@@ -1,0 +1,75 @@
+{% extends "budget/base.html" %}
+{% block title %}Passkeys - Pocket Money{% endblock %}
+{% block content %}
+<section class="max-w-3xl mx-auto px-4 py-10">
+  <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8">
+    <p class="text-sm font-semibold uppercase tracking-wide text-teal-700">Account security</p>
+    <h1 class="text-2xl font-bold text-slate-900 mt-2">Passkeys</h1>
+    <p class="text-slate-600 mt-2">Use your device’s fingerprint, face recognition, or screen lock to sign in. Your biometric data stays on your device; this app saves only the public passkey credential.</p>
+
+    <div class="mt-6 flex flex-col sm:flex-row gap-3">
+      <label class="sr-only" for="passkey-name">Passkey name</label>
+      <input id="passkey-name" class="border border-slate-300 rounded-lg px-3 py-2" maxlength="100" value="My device" aria-label="Passkey name">
+      <button id="add-passkey" type="button" class="passkey-add">Add a passkey</button>
+    </div>
+    <p id="passkey-status" role="status" aria-live="polite" class="text-sm text-slate-600 mt-3"></p>
+
+    <h2 class="text-lg font-semibold text-slate-900 mt-8">Registered passkeys</h2>
+    {% if passkeys %}
+      <ul class="divide-y divide-slate-200 mt-3">
+        {% for passkey in passkeys %}
+          <li class="py-4 flex items-center justify-between gap-4">
+            <span><strong class="text-slate-800">{{ passkey.name }}</strong><span class="block text-sm text-slate-500">Added {{ passkey.created_at|date:"M j, Y" }}</span></span>
+            <form method="post" onsubmit="return confirm('Remove this passkey?');">{% csrf_token %}<input type="hidden" name="credential_id" value="{{ passkey.pk }}"><button class="text-red-700 font-medium" type="submit">Remove</button></form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="text-slate-500 mt-3">No passkeys are registered yet.</p>
+    {% endif %}
+  </div>
+</section>
+<form id="csrf-form" hidden>{% csrf_token %}</form>
+<script>
+(() => {
+  const button = document.getElementById('add-passkey');
+  const status = document.getElementById('passkey-status');
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    button.disabled = true;
+    status.textContent = 'Passkeys are not supported by this browser.';
+    return;
+  }
+  const decode = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const encode = value => btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const csrf = () => document.querySelector('#csrf-form [name=csrfmiddlewaretoken]').value;
+  const post = async (url, body) => {
+    const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':csrf()}, body:JSON.stringify(body)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Passkey setup failed.');
+    return result;
+  };
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      status.textContent = 'Waiting for your device…';
+      const result = await post('{% url "budget:passkey_registration_options" %}', {name:document.getElementById('passkey-name').value.trim()});
+      const options = result.publicKey;
+      options.challenge = decode(options.challenge);
+      options.user.id = decode(options.user.id);
+      options.excludeCredentials = (options.excludeCredentials || []).map(item => ({...item, id:decode(item.id)}));
+      const credential = await navigator.credentials.create({publicKey:options});
+      const response = credential.response;
+      const registration = {
+        id: credential.id, rawId: encode(credential.rawId), type: credential.type,
+        response: {attestationObject:encode(response.attestationObject), clientDataJSON:encode(response.clientDataJSON), transports:response.getTransports ? response.getTransports() : []},
+        clientExtensionResults: credential.getClientExtensionResults(), authenticatorAttachment: credential.authenticatorAttachment
+      };
+      await post('{% url "budget:passkey_registration_verify" %}', registration);
+      status.textContent = 'Passkey added.';
+      window.location.reload();
+    } catch (error) { status.textContent = error.message || 'Passkey setup failed.'; }
+    finally { button.disabled = false; }
+  });
+})();
+</script>
+{% endblock %}

@@ -163,7 +163,9 @@ class AdminResetPasswordForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["user"].queryset = (
-            PocketUser.objects.filter(auth_user__isnull=False)
+            PocketUser.objects.filter(
+                auth_user__isnull=False, auth_user__is_staff=False
+            )
             .select_related("auth_user")
             .order_by("name")
         )

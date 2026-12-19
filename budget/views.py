@@ -1,10 +1,11 @@
 """Views for Pocket Money Management System."""
 
 import logging
+import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login, logout, update_session_auth_hash
@@ -15,6 +16,7 @@ from django.conf import settings
 from django.db import DatabaseError, IntegrityError, transaction
 from django.db.models import Count, DecimalField, Exists, F, OuterRef, Q, Subquery, Sum
 from django.db.models.functions import Abs
+from django.forms import modelform_factory
 from django.http import HttpResponse, JsonResponse
 from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
@@ -22,6 +24,20 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_GET, require_POST
+from webauthn import (
+    generate_authentication_options,
+    generate_registration_options,
+    options_to_json,
+    verify_authentication_response,
+    verify_registration_response,
+)
+from webauthn.helpers import bytes_to_base64url, base64url_to_bytes
+from webauthn.helpers.structs import (
+    AuthenticatorSelectionCriteria,
+    PublicKeyCredentialDescriptor,
+    ResidentKeyRequirement,
+    UserVerificationRequirement,
+)
 
 from budget.forms import (
     AdminResetPasswordForm,
@@ -51,6 +67,7 @@ from budget.models import (
     InputBalance,
     DailyExpense,
     PocketUser,
+    PasskeyCredential,
     ReportEmailLog,
     SubBalance,
     SubBalanceAllocation,
@@ -268,6 +285,14 @@ def _style_auth_form(form):
             field.widget.attrs.update({"class": INPUT_CLASS})
 
 
+def _user_display_name(user):
+    """Return a readable name for greetings, falling back to the username."""
+    full_name = user.get_full_name().strip()
+    if full_name:
+        return full_name
+    return user.get_username().replace("_", " ").replace(".", " ").title()
+
+
 def _style_form_fields(form):
     """Apply the project's Tailwind input styling to every field on a form."""
     for field in form.fields.values():
@@ -295,6 +320,8 @@ def _clear_user_sessions(user):
 def _current_pocket_user(request) -> PocketUser:
     """Return the PocketUser that owns the logged-in account's budget data."""
     auth_user = request.user
+    if auth_user.is_staff:
+        raise PermissionDenied("Administrator accounts do not have a personal budget.")
     pocket = getattr(auth_user, "pocket_user_profile", None)
     if pocket is None:
         if not auth_user.email or PocketUser.objects.filter(
@@ -345,6 +372,8 @@ def home(request):
 def register_view(request):
     """Register a new user account and log them in."""
     if request.user.is_authenticated:
+        if request.user.is_staff:
+            return redirect("budget:admin_dashboard")
         return redirect("budget:dashboard")
 
     form = UserRegistrationForm()
@@ -366,6 +395,8 @@ def register_view(request):
 def login_view(request):
     """Standard login for regular users."""
     if request.user.is_authenticated:
+        if request.user.is_staff:
+            return redirect("budget:admin_dashboard")
         return redirect("budget:dashboard")
 
     form = AuthenticationForm()
@@ -375,11 +406,182 @@ def login_view(request):
             user = form.get_user()
             login(request, user)
             record_auth_audit_event(actor=user, action="user_login")
-            messages.success(request, f"Welcome back, {user.username}!")
+            if user.is_staff:
+                welcome = f"Welcome back, Administrator {_user_display_name(user)}."
+            else:
+                welcome = f"Welcome back, {_user_display_name(user)}."
+            messages.success(request, welcome)
             return redirect(request.POST.get("next") or "budget:dashboard")
 
     _style_auth_form(form)
     return render(request, "budget/login.html", {"form": form})
+
+
+def _passkey_relying_party(request):
+    origin = settings.PASSKEY_ORIGIN or f"{request.scheme}://{request.get_host()}"
+    parsed_origin = urlsplit(origin)
+    if (
+        parsed_origin.scheme not in ("https", "http")
+        or not parsed_origin.hostname
+        or parsed_origin.path not in ("", "/")
+        or parsed_origin.query
+        or parsed_origin.fragment
+        or parsed_origin.username
+        or parsed_origin.password
+    ):
+        raise ValueError("PASSKEY_ORIGIN must be a valid HTTP(S) origin.")
+    rp_id = settings.PASSKEY_RP_ID or parsed_origin.hostname
+    return rp_id, origin.rstrip("/")
+
+
+def _passkey_options_response(options):
+    return JsonResponse({"publicKey": json.loads(options_to_json(options))})
+
+
+@login_required
+def passkey_settings_view(request):
+    if request.method == "POST":
+        credential_pk = request.POST.get("credential_id")
+        credential = PasskeyCredential.objects.filter(
+            pk=credential_pk, user=request.user
+        ).first()
+        if credential:
+            credential.delete()
+            messages.success(request, "Passkey removed from your account.")
+        else:
+            messages.error(request, "That passkey could not be found.")
+        return redirect("budget:passkey_settings")
+    return render(
+        request,
+        "budget/passkey_settings.html",
+        {"passkeys": request.user.passkeys.all()},
+    )
+
+
+@login_required
+@require_POST
+def passkey_registration_options(request):
+    try:
+        body = json.loads(request.body or "{}")
+        rp_id, origin = _passkey_relying_party(request)
+        existing = request.user.passkeys.all()
+        options = generate_registration_options(
+            rp_id=rp_id,
+            rp_name="Pocket Money Management System",
+            user_id=str(request.user.pk).encode("utf-8"),
+            user_name=request.user.get_username(),
+            user_display_name=request.user.get_full_name() or request.user.get_username(),
+            exclude_credentials=[
+                PublicKeyCredentialDescriptor(id=base64url_to_bytes(item.credential_id))
+                for item in existing
+            ],
+            authenticator_selection=AuthenticatorSelectionCriteria(
+                resident_key=ResidentKeyRequirement.PREFERRED,
+                user_verification=UserVerificationRequirement.REQUIRED,
+            ),
+        )
+        request.session["passkey_registration"] = {
+            "challenge": bytes_to_base64url(options.challenge),
+            "rp_id": rp_id,
+            "origin": origin,
+            "name": (body.get("name") or "Passkey")[:100],
+        }
+        return _passkey_options_response(options)
+    except Exception:
+        logger.exception("Could not begin passkey registration")
+        return JsonResponse({"error": "Could not start passkey setup."}, status=400)
+
+
+@login_required
+@require_POST
+def passkey_registration_verify(request):
+    pending = request.session.pop("passkey_registration", None)
+    if not pending:
+        return JsonResponse({"error": "Passkey setup expired. Please try again."}, status=400)
+    try:
+        credential_data = json.loads(request.body)
+        verified = verify_registration_response(
+            credential=credential_data,
+            expected_challenge=base64url_to_bytes(pending["challenge"]),
+            expected_rp_id=pending["rp_id"],
+            expected_origin=pending["origin"],
+            require_user_verification=True,
+        )
+        PasskeyCredential.objects.create(
+            user=request.user,
+            credential_id=bytes_to_base64url(verified.credential_id),
+            public_key=verified.credential_public_key,
+            sign_count=verified.sign_count,
+            name=pending.get("name") or "Passkey",
+        )
+        return JsonResponse({"ok": True})
+    except Exception:
+        logger.exception("Passkey registration verification failed")
+        return JsonResponse({"error": "Passkey could not be saved. Please try again."}, status=400)
+
+
+@require_POST
+def passkey_authentication_options(request):
+    try:
+        body = json.loads(request.body)
+        username = (body.get("username") or "").strip()
+        user_model = get_user_model()
+        user = user_model.objects.filter(username__iexact=username, is_active=True).first()
+        if user is None:
+            return JsonResponse({"error": "No passkey is registered for that username."}, status=404)
+        credentials = list(user.passkeys.all())
+        if not credentials:
+            return JsonResponse({"error": "No passkey is registered for that username."}, status=404)
+        rp_id, origin = _passkey_relying_party(request)
+        options = generate_authentication_options(
+            rp_id=rp_id,
+            allow_credentials=[
+                PublicKeyCredentialDescriptor(id=base64url_to_bytes(item.credential_id))
+                for item in credentials
+            ],
+            user_verification=UserVerificationRequirement.REQUIRED,
+        )
+        request.session["passkey_authentication"] = {
+            "challenge": bytes_to_base64url(options.challenge),
+            "rp_id": rp_id,
+            "origin": origin,
+            "user_id": user.pk,
+        }
+        return _passkey_options_response(options)
+    except Exception:
+        logger.exception("Could not begin passkey authentication")
+        return JsonResponse({"error": "Could not start passkey sign in."}, status=400)
+
+
+@require_POST
+def passkey_authentication_verify(request):
+    pending = request.session.pop("passkey_authentication", None)
+    if not pending:
+        return JsonResponse({"error": "Sign in request expired. Please try again."}, status=400)
+    try:
+        credential_data = json.loads(request.body)
+        credential = PasskeyCredential.objects.select_related("user").get(
+            credential_id=credential_data.get("id"),
+            user_id=pending["user_id"],
+            user__is_active=True,
+        )
+        verified = verify_authentication_response(
+            credential=credential_data,
+            expected_challenge=base64url_to_bytes(pending["challenge"]),
+            expected_rp_id=pending["rp_id"],
+            expected_origin=pending["origin"],
+            credential_public_key=bytes(credential.public_key),
+            credential_current_sign_count=credential.sign_count,
+            require_user_verification=True,
+        )
+        credential.sign_count = verified.new_sign_count
+        credential.save(update_fields=["sign_count"])
+        login(request, credential.user, backend=settings.AUTHENTICATION_BACKENDS[0])
+        record_auth_audit_event(actor=credential.user, action="user_login")
+        return JsonResponse({"ok": True, "redirect": reverse("budget:dashboard")})
+    except Exception:
+        logger.exception("Passkey authentication failed")
+        return JsonResponse({"error": "Passkey sign in failed. Check your username and try again."}, status=400)
 
 
 def admin_login_view(request):
@@ -400,7 +602,10 @@ def admin_login_view(request):
             else:
                 login(request, user)
                 record_auth_audit_event(actor=user, action="user_login")
-                messages.success(request, f"Welcome, {user.username}!")
+                messages.success(
+                    request,
+                    f"Welcome back, Administrator {_user_display_name(user)}.",
+                )
                 return redirect(
                     request.POST.get("next") or reverse("budget:admin_dashboard")
                 )
@@ -443,10 +648,14 @@ def admin_users(request):
         return redirect("budget:dashboard")
 
     users_qs = (
-        PocketUser.objects.select_related("auth_user")
+        PocketUser.objects.filter(
+            Q(auth_user__isnull=True) | Q(auth_user__is_staff=False)
+        ).select_related("auth_user")
         .annotate(num_balances=Count("balances"), num_months=Count("months"))
         .order_by("name")
     )
+
+
     reset_form = AdminResetPasswordForm()
 
     if request.method == "POST":
@@ -457,6 +666,9 @@ def admin_users(request):
             if reset_form.is_valid():
                 pocket = reset_form.cleaned_data["user"]
                 auth_user = pocket.auth_user
+                if auth_user.is_staff:
+                    messages.error(request, "Administrator accounts are managed separately from user accounts.")
+                    return redirect("budget:admin_users")
                 new_password = reset_form.cleaned_data["password1"]
                 auth_user.set_password(new_password)
                 auth_user.save(update_fields=["password"])
@@ -477,6 +689,8 @@ def admin_users(request):
                 messages.error(request, "User not found.")
             elif pocket.auth_user_id == request.user.id:
                 messages.error(request, "You cannot change your own account status.")
+            elif pocket.auth_user and pocket.auth_user.is_staff:
+                messages.error(request, "Administrator accounts are managed separately from user accounts.")
             elif pocket.auth_user is None:
                 messages.error(
                     request, f"{pocket.name} has no linked login account."
@@ -502,6 +716,8 @@ def admin_users(request):
                 messages.error(
                     request, "You cannot delete your own account."
                 )
+            elif pocket.auth_user and pocket.auth_user.is_staff:
+                messages.error(request, "Administrator accounts are managed separately from user accounts.")
             else:
                 name = pocket.name
                 email = pocket.email
@@ -521,6 +737,216 @@ def admin_users(request):
         {
             "users": users_qs,
             "reset_form": reset_form,
+        },
+    )
+
+
+ADMIN_RECORD_CONFIG = {
+    "users": {
+        "title": "User Profiles",
+        "model": PocketUser,
+        "fields": ("name", "email"),
+        "scope": None,
+        "search": ("name", "email"),
+        "owner": None,
+        "order": ("name",),
+    },
+    "balances": {
+        "title": "Main Wallets",
+        "model": Balance,
+        "fields": ("user", "name"),
+        "scope": "user",
+        "search": ("name", "user__name", "user__email"),
+        "owner": "user",
+        "order": ("user__name", "name"),
+    },
+    "months": {
+        "title": "Main Balances",
+        "model": BudgetMonth,
+        "fields": ("user", "balance", "name", "year", "month", "category", "total_money"),
+        "scope": "user",
+        "search": ("name", "category", "user__name", "user__email"),
+        "owner": "user",
+        "order": ("-year", "-month", "user__name"),
+    },
+    "inputs": {
+        "title": "Money Entries",
+        "model": InputBalance,
+        "fields": ("budget_month", "category", "amount", "note"),
+        "scope": "budget_month__user",
+        "search": ("category", "note", "budget_month__user__name", "budget_month__user__email"),
+        "owner": "budget_month__user",
+        "order": ("-created_at",),
+    },
+    "sub_balances": {
+        "title": "Sub-Balances",
+        "model": SubBalance,
+        "fields": ("budget_month", "source_input_balance", "name", "allocation_mode", "balance_amount", "balance_date", "estimated_amount"),
+        "scope": "budget_month__user",
+        "search": ("name", "budget_month__user__name", "budget_month__user__email"),
+        "owner": "budget_month__user",
+        "order": ("-created_at",),
+    },
+    "allocations": {
+        "title": "Sub-Balance Allocations",
+        "model": SubBalanceAllocation,
+        "fields": ("sub_balance", "category", "amount"),
+        "scope": "sub_balance__budget_month__user",
+        "search": ("category", "sub_balance__name", "sub_balance__budget_month__user__name"),
+        "owner": "sub_balance__budget_month__user",
+        "order": ("-created_at",),
+    },
+    "categories": {
+        "title": "Budget Categories",
+        "model": BudgetCategory,
+        "fields": ("budget_month", "sub_balance", "name", "estimated_amount", "period_index"),
+        "scope": "budget_month__user",
+        "search": ("name", "budget_month__user__name", "budget_month__user__email"),
+        "owner": "budget_month__user",
+        "order": ("budget_month__user__name", "-budget_month__year", "period_index", "name"),
+    },
+    "expenses": {
+        "title": "Daily Expenses",
+        "model": DailyExpense,
+        "fields": ("budget_month", "sub_balance", "category", "expense_date", "amount", "note"),
+        "scope": "budget_month__user",
+        "search": ("note", "category__name", "budget_month__user__name", "budget_month__user__email"),
+        "owner": "budget_month__user",
+        "order": ("-expense_date", "-id"),
+    },
+    "emails": {
+        "title": "Report Emails",
+        "model": ReportEmailLog,
+        "fields": ("budget_month", "report_type"),
+        "scope": "budget_month__user",
+        "search": ("budget_month__user__name", "budget_month__user__email"),
+        "owner": "budget_month__user",
+        "order": ("-sent_at",),
+    },
+}
+
+
+@login_required
+def admin_records(request, record_type):
+    """Custom PMMS record manager for staff, without leaving the application."""
+    if not request.user.is_staff:
+        messages.error(request, "You do not have administrator access.")
+        return redirect("budget:dashboard")
+
+    config = ADMIN_RECORD_CONFIG.get(record_type)
+    if config is None:
+        return redirect("budget:admin_dashboard")
+
+    model = config["model"]
+    owner_scope = config["scope"]
+    queryset = model.objects.all()
+    if owner_scope:
+        queryset = queryset.filter(
+            Q(**{f"{owner_scope}__auth_user__isnull": True})
+            | Q(**{f"{owner_scope}__auth_user__is_staff": False})
+        )
+    elif record_type == "users":
+        queryset = queryset.filter(
+            Q(auth_user__isnull=True) | Q(auth_user__is_staff=False)
+        )
+    if record_type in {"balances", "months", "inputs", "sub_balances", "allocations", "categories", "expenses", "emails"}:
+        related = {
+            "balances": ("user",),
+            "months": ("user", "balance"),
+            "inputs": ("budget_month__user", "budget_month__balance"),
+            "sub_balances": ("budget_month__user", "budget_month__balance", "source_input_balance"),
+            "allocations": ("sub_balance__budget_month__user", "sub_balance__budget_month__balance"),
+            "categories": ("budget_month__user", "budget_month__balance", "sub_balance"),
+            "expenses": ("budget_month__user", "budget_month__balance", "category", "sub_balance"),
+            "emails": ("budget_month__user", "budget_month__balance"),
+        }[record_type]
+        queryset = queryset.select_related(*related)
+
+    search_text = request.GET.get("q", "").strip()
+    if search_text:
+        search_filter = Q()
+        for field in config["search"]:
+            search_filter |= Q(**{f"{field}__icontains": search_text})
+        queryset = queryset.filter(search_filter)
+    queryset = queryset.order_by(*config["order"])
+
+    form_class = modelform_factory(model, fields=config["fields"])
+    end_user_profiles = PocketUser.objects.filter(
+        Q(auth_user__isnull=True) | Q(auth_user__is_staff=False)
+    )
+    end_user_months = BudgetMonth.objects.filter(user__in=end_user_profiles)
+    safe_relation_querysets = {
+        "user": end_user_profiles,
+        "balance": Balance.objects.filter(user__in=end_user_profiles),
+        "budget_month": end_user_months,
+        "source_input_balance": InputBalance.objects.filter(
+            budget_month__in=end_user_months
+        ),
+        "sub_balance": SubBalance.objects.filter(
+            budget_month__in=end_user_months
+        ),
+        "category": BudgetCategory.objects.filter(
+            budget_month__in=end_user_months
+        ),
+    }
+    for field_name, field in form_class.base_fields.items():
+        field.widget.attrs.update({"class": INPUT_CLASS})
+        if field_name in safe_relation_querysets:
+            field.queryset = safe_relation_querysets[field_name]
+
+    if request.method == "POST":
+        action = request.POST.get("action")
+        record_pk = request.POST.get("record_pk")
+        record = (
+            queryset.filter(pk=record_pk).first()
+            if record_pk and record_pk.isdigit()
+            else None
+        )
+        if action == "delete" and record is not None:
+            record.delete()
+            messages.success(request, f"{config['title']} record removed.")
+            return redirect("budget:admin_records", record_type=record_type)
+        if action == "save":
+            form = form_class(request.POST, instance=record)
+            show_form = True
+            if form.is_valid():
+                form.save()
+                messages.success(request, f"{config['title']} record saved.")
+                return redirect("budget:admin_records", record_type=record_type)
+            edit_record = record
+        else:
+            form = form_class()
+            edit_record = None
+            show_form = False
+    else:
+        edit_pk = request.GET.get("edit", "")
+        edit_record = queryset.filter(pk=edit_pk).first() if edit_pk.isdigit() else None
+        form = form_class(instance=edit_record)
+        show_form = bool(edit_record or request.GET.get("add"))
+
+    paginator = Paginator(queryset, 40)
+    page_obj = paginator.get_page(request.GET.get("page"))
+    records = []
+    for item in page_obj.object_list:
+        owner = item
+        if config["owner"]:
+            for segment in config["owner"].split("__"):
+                owner = getattr(owner, segment)
+        date_value = getattr(item, "created_at", None) or getattr(item, "sent_at", None) or getattr(item, "expense_date", None)
+        records.append({"item": item, "owner": owner, "date": date_value})
+
+    return render(
+        request,
+        "budget/admin_records.html",
+        {
+            "record_type": record_type,
+            "record_title": config["title"],
+            "form": form,
+            "edit_record": edit_record,
+            "show_form": show_form,
+            "records": records,
+            "page_obj": page_obj,
+            "search_text": search_text,
         },
     )
 
@@ -1522,23 +1948,39 @@ def admin_dashboard(request):
         return redirect("budget:dashboard")
 
     # --- Summary counts ---------------------------------------------------
-    total_users = PocketUser.objects.count()
-    total_balances = Balance.objects.count()
-    total_months = BudgetMonth.objects.count()
-    total_categories = BudgetCategory.objects.count()
-    total_expenses = DailyExpense.objects.count()
-    total_emails = ReportEmailLog.objects.count()
+    user_profiles = PocketUser.objects.filter(
+        Q(auth_user__isnull=True) | Q(auth_user__is_staff=False)
+    )
+    user_months = BudgetMonth.objects.filter(user__in=user_profiles)
+    total_users = user_profiles.count()
+    total_balances = Balance.objects.filter(user__in=user_profiles).count()
+    total_months = user_months.count()
+    total_categories = BudgetCategory.objects.filter(
+        budget_month__in=user_months
+    ).count()
+    total_expenses = DailyExpense.objects.filter(
+        budget_month__in=user_months
+    ).count()
+    total_emails = ReportEmailLog.objects.filter(
+        budget_month__in=user_months
+    ).count()
 
     # --- Financial summary (whole system) --------------------------------
-    total_allocated = InputBalance.objects.aggregate(total=Sum("amount"))["total"] or 0
+    total_allocated = InputBalance.objects.filter(
+        budget_month__in=user_months
+    ).aggregate(total=Sum("amount"))["total"] or 0
     total_direct_spent = (
-        DailyExpense.objects.filter(sub_balance__isnull=True).aggregate(
+        DailyExpense.objects.filter(
+            budget_month__in=user_months, sub_balance__isnull=True
+        ).aggregate(
             total=Sum(Abs(F("amount")))
         )["total"]
         or 0
     )
     total_sub_balance_spent = (
-        DailyExpense.objects.filter(sub_balance__isnull=False).aggregate(
+        DailyExpense.objects.filter(
+            budget_month__in=user_months, sub_balance__isnull=False
+        ).aggregate(
             total=Sum(Abs(F("amount")))
         )["total"]
         or 0
@@ -1547,16 +1989,14 @@ def admin_dashboard(request):
     total_remaining = total_allocated - total_spent
 
     # --- Recent activity feeds -------------------------------------------
-    recent_users = PocketUser.objects.order_by("-created_at")[:8]
-    recent_months = BudgetMonth.objects.select_related("user").order_by(
-        "-created_at"
-    )[:8]
+    recent_users = user_profiles.order_by("-created_at")[:8]
+    recent_months = user_months.select_related("user").order_by("-created_at")[:8]
     recent_expenses = DailyExpense.objects.select_related(
         "budget_month__user", "category", "sub_balance"
-    ).order_by("-expense_date", "-id")[:8]
+    ).filter(budget_month__in=user_months).order_by("-expense_date", "-id")[:8]
     recent_emails = ReportEmailLog.objects.select_related(
         "budget_month__user"
-    ).order_by("-sent_at")[:8]
+    ).filter(budget_month__in=user_months).order_by("-sent_at")[:8]
 
     return render(
         request,
@@ -1708,6 +2148,8 @@ def admin_audit_history(request):
 
 @login_required
 def dashboard(request):
+    if request.user.is_staff:
+        return redirect("budget:admin_dashboard")
     tab = request.GET.get("tab", "setup")
     pocket_user = _current_pocket_user(request)
     balance_qs = pocket_user.balances.all()

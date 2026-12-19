@@ -95,6 +95,7 @@
                         <td class="px-6 py-4 text-sm text-gray-700">{{ user.num_months }}</td>
                         <td class="px-6 py-4">
                             <div class="flex items-center gap-2 flex-wrap">
+                                <a href="{% url 'budget:admin_records' 'users' %}?edit={{ user.pk }}" class="text-xs font-medium px-3 py-1.5 rounded-lg border border-blue-200 text-blue-700 hover:bg-blue-50 transition">Edit Profile</a>
                                 {% if user.auth_user %}
                                 <form method="post" novalidate>
                                     {% csrf_token %}

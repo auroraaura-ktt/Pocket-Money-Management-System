@@ -37,10 +37,62 @@
             </button>
         </form>
 
+        <div class="auth-form" style="margin-top: 1rem;">
+            <button type="button" class="auth-submit" id="passkey-login"
+                data-options-url="{% url 'budget:passkey_authentication_options' %}"
+                data-verify-url="{% url 'budget:passkey_authentication_verify' %}">
+                Sign in with a passkey
+            </button>
+            <p id="passkey-status" role="status" aria-live="polite" style="margin:0.5rem 0;color:#475569;"></p>
+            <p style="font-size:.85rem;color:#64748b;margin:0;">Enter your username above, then use your device’s fingerprint, face recognition, or screen lock.</p>
+        </div>
+
         <p class="auth-switch">
             New to PMMS?
             <a href="{% url 'budget:register' %}">Create an account</a>
         </p>
     </div>
 </div>
+<script>
+(() => {
+  const button = document.getElementById('passkey-login');
+  const status = document.getElementById('passkey-status');
+  const username = document.getElementById('{{ form.username.id_for_label }}');
+  if (!window.PublicKeyCredential || !navigator.credentials) {
+    button.disabled = true;
+    status.textContent = 'Passkeys are not supported by this browser.';
+    return;
+  }
+  const decode = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const encode = value => btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const csrf = () => document.querySelector('[name=csrfmiddlewaretoken]').value;
+  const post = async (url, body) => {
+    const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':csrf()}, body:JSON.stringify(body)});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Passkey sign in failed.');
+    return result;
+  };
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      if (!username.value.trim()) { username.focus(); throw new Error('Enter your username first.'); }
+      status.textContent = 'Waiting for your device…';
+      const result = await post(button.dataset.optionsUrl, {username:username.value.trim()});
+      const options = result.publicKey;
+      options.challenge = decode(options.challenge);
+      options.allowCredentials = (options.allowCredentials || []).map(item => ({...item, id:decode(item.id)}));
+      const credential = await navigator.credentials.get({publicKey:options});
+      const response = credential.response;
+      const assertion = {
+        id: credential.id, rawId: encode(credential.rawId), type: credential.type,
+        response: {authenticatorData:encode(response.authenticatorData), clientDataJSON:encode(response.clientDataJSON), signature:encode(response.signature), userHandle:response.userHandle ? encode(response.userHandle) : null},
+        clientExtensionResults: credential.getClientExtensionResults()
+      };
+      const verified = await post(button.dataset.verifyUrl, assertion);
+      window.location.assign(verified.redirect);
+    } catch (error) { status.textContent = error.message || 'Passkey sign in failed.'; }
+    finally { button.disabled = false; }
+  });
+})();
+</script>
 {% endblock %}

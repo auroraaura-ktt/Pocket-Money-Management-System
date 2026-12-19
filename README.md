@@ -11,6 +11,12 @@ A Django web app to track budget estimates vs actual daily spending, with defici
 - **Monthly Summary** — Compare total spending against your total money (deficit/surplus)
 - **Email Reports** — Send the full report to the user's email
 
+## Passkeys
+
+Users can register a passkey from the **Passkeys** link after signing in. Their device performs fingerprint, face, or screen-lock verification; the app stores only the public passkey credential. Password login remains available.
+
+Passkeys require HTTPS in production. Configure `PASSKEY_RP_ID` as the domain only (for example, `your-app.example.com`) and `PASSKEY_ORIGIN` as the exact origin (for example, `https://your-app.example.com`). Apply database migrations during deployment with `python manage.py migrate`.
+
 ## Quick Start
 
 ```bash

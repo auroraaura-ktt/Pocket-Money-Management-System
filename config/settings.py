@@ -171,6 +171,11 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# WebAuthn RP settings can be pinned for production. When omitted, the request
+# host and origin are used, which supports local development on localhost.
+PASSKEY_RP_ID = os.getenv("PASSKEY_RP_ID", "").strip()
+PASSKEY_ORIGIN = os.getenv("PASSKEY_ORIGIN", "").strip()
+
 # Email settings
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
