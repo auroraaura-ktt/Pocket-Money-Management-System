@@ -551,22 +551,40 @@ def passkey_registration_verify(request):
             expected_origin=pending["origin"],
             require_user_verification=True,
         )
-        PasskeyCredential.objects.create(
-            user=request.user,
-            credential_id=bytes_to_base64url(verified.credential_id),
-            public_key=verified.credential_public_key,
-            sign_count=verified.sign_count,
-            name=pending.get("name") or "Passkey",
-        )
+        credential_id = bytes_to_base64url(verified.credential_id)
+        existing = PasskeyCredential.objects.filter(credential_id=credential_id).first()
+        if existing:
+            if existing.user_id == request.user.pk:
+                request.session.pop("passkey_registration", None)
+                return JsonResponse({"ok": True, "already_registered": True})
+            return JsonResponse({"error": "This passkey is already registered to another account."}, status=409)
+        with transaction.atomic():
+            saved_credential = PasskeyCredential.objects.create(
+                user=request.user,
+                credential_id=credential_id,
+                public_key=verified.credential_public_key,
+                sign_count=verified.sign_count,
+                name=pending.get("name") or "Passkey",
+            )
         request.session.pop("passkey_registration", None)
         return JsonResponse({"ok": True})
     except IntegrityError:
         # A credential may already have been registered on another attempt.
-        request.session.pop("passkey_registration", None)
-        return JsonResponse({"error": "This passkey is already registered. Refresh the page and try another device."}, status=409)
+        credential_id = credential_data.get("id") if "credential_data" in locals() else None
+        existing = PasskeyCredential.objects.filter(credential_id=credential_id).first() if credential_id else None
+        if existing and existing.user_id == request.user.pk:
+            request.session.pop("passkey_registration", None)
+            return JsonResponse({"ok": True, "already_registered": True})
+        return JsonResponse({"error": "This passkey is already registered to another account."}, status=409)
     except Exception:
+        # A failure after insertion must not leave a credential from a
+        # registration the browser was told had failed. Keep existing records.
+        if "saved_credential" in locals():
+            PasskeyCredential.objects.filter(
+                pk=saved_credential.pk, user=request.user
+            ).delete()
         logger.exception("Passkey registration verification failed")
-        return JsonResponse({"error": "Passkey could not be saved. Please try again."}, status=400)
+        return JsonResponse({"error": "The browser created a passkey, but the server could not verify or save it. Check that this page uses the same HTTPS address on both devices, then try again."}, status=400)
 
 
 @require_POST
