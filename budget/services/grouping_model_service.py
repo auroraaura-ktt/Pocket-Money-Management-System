@@ -26,6 +26,18 @@ def predict_category_group(category: str, note: str = "") -> dict | None:
     try:
         path = settings.PMMS_ML_MODEL_PATH
         artifact = _load_model(str(path), path.stat().st_mtime)
+        mapping = artifact.get("category_mapping")
+        if mapping:
+            # pmms_ml_model.pkl stores explicit category-to-group labels.
+            # Use those labels directly when the artifact has no estimator.
+            for known_category, group in mapping.items():
+                if str(known_category).strip().casefold() == str(category).strip().casefold():
+                    return {"group": str(group), "confidence": 1.0, "is_confident": True}
+            # Keep unknown categories distinct; a shared fallback label would
+            # combine unrelated actuals and budget categories in reports.
+            return None
+        if artifact.get("vectorizer") is None or artifact.get("model") is None:
+            return None
         vector = artifact["vectorizer"].transform([text])
         probabilities = artifact["model"].predict_proba(vector)[0]
         model = artifact["model"]

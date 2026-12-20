@@ -32,8 +32,12 @@ def predict_expense_category(note: str) -> dict | None:
     try:
         modified_at = path.stat().st_mtime
         artifact = _load_artifact(str(path), modified_at)
-        vectorizer = artifact["vectorizer"]
-        classifier = artifact["model"]
+        vectorizer = artifact.get("vectorizer")
+        classifier = artifact.get("model")
+        if vectorizer is None or classifier is None:
+            # Metadata-only artifacts still provide canonical category names,
+            # but cannot classify free-form notes.
+            return None
         confidence_threshold = float(artifact.get("confidence_threshold", 0))
         probabilities = classifier.predict_proba(vectorizer.transform([note]))[0]
         best_index = int(probabilities.argmax())

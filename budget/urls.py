@@ -9,6 +9,7 @@ app_name = "budget"
 urlpatterns = [
     path("", views.home, name="home"),
     path("dashboard/", views.dashboard, name="dashboard"),
+    path("how-much/review/", views.review_category_group, name="review_category_group"),
     path("wallet-groups/<int:balance_id>/", views.wallet_group_detail, name="wallet_group_detail"),
     path("wallet-groups/<int:balance_id>/edit/", views.edit_wallet_group, name="edit_wallet_group"),
     path("reports/", views.reports, name="reports"),

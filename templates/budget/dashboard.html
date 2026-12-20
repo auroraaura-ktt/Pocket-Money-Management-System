@@ -538,6 +538,46 @@
             <div class="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><p class="text-xs font-medium uppercase tracking-wide text-slate-500">Unbudgeted groups</p><p class="mt-2 text-lg font-bold text-slate-900">{{ how_much_totals.unbudgeted_count }}</p></div>
         </div>
         <div class="space-y-3">
+        {% if how_much_budget_review_rows or how_much_review_rows %}
+        <div class="flex w-fit flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="tablist" aria-label="Group review side">
+            {% if how_much_budget_review_rows %}<button type="button" role="tab" aria-selected="true" data-how-much-review-tab="budget" class="rounded-lg border border-blue-600 bg-white px-3.5 py-2 text-sm font-semibold text-blue-700 shadow-sm">Budget <span class="ml-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-xs">{{ how_much_budget_review_rows|length }}</span></button>{% endif %}
+            {% if how_much_review_rows %}<button type="button" role="tab" aria-selected="{% if not how_much_budget_review_rows %}true{% else %}false{% endif %}" data-how-much-review-tab="actual" class="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-slate-600">Actual spend <span class="ml-1 rounded-full bg-white px-1.5 py-0.5 text-xs">{{ how_much_review_rows|length }}</span></button>{% endif %}
+        </div>
+        {% endif %}
+        {% if how_much_budget_review_rows %}
+        <section data-how-much-review-panel="budget" class="rounded-2xl border border-blue-200 bg-blue-50 p-4 shadow-sm">
+            <h3 class="text-base font-semibold text-blue-950">Budget categories ? review group suggestions</h3>
+            <p class="mt-1 mb-3 text-sm text-blue-900">Review how each planned budget category should be grouped.</p>
+            <div class="space-y-2">
+                {% for review_row in how_much_budget_review_rows %}
+                <form method="post" action="{% url 'budget:review_category_group' %}" class="flex flex-wrap items-center gap-2 rounded-xl border border-blue-100 bg-white p-3">{% csrf_token %}
+                    <input type="hidden" name="category_name" value="{{ review_row.category_name }}"><input type="hidden" name="side" value="budget"><input type="hidden" name="return_url" value="{{ request.get_full_path }}">
+                    <div class="min-w-40 flex-1"><span class="block text-sm font-semibold text-slate-800">{{ review_row.category_name }}</span><span class="text-xs text-slate-500">{% if review_row.review %}Saved: {{ review_row.review.get_decision_display }}{% if review_row.review.group_name %} ? {{ review_row.review.group_name }}{% endif %}{% elif review_row.suggested_group %}Model suggests {{ review_row.suggested_group }}{% else %}No model suggestion{% endif %}</span></div>
+                    <select name="group_name" class="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"><option value="">Choose group</option>{% if review_row.suggested_group %}<option value="{{ review_row.suggested_group }}" selected>{{ review_row.suggested_group }} ? model</option>{% endif %}{% for choice in how_much_group_choices %}<option value="{{ choice.label }}" {% if choice.label == review_row.review.group_name %}selected{% endif %}>{{ choice.label }}</option>{% endfor %}</select>
+                    <input name="manual_group" maxlength="100" placeholder="Or add a group" class="w-40 rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                    <button name="decision" value="approved" class="rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white">Approve</button><button name="decision" value="rejected" class="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700">Reject</button><button name="decision" value="manual" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Save group</button>
+                </form>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+        {% if how_much_review_rows %}
+        <section data-how-much-review-panel="actual" {% if how_much_budget_review_rows %}hidden{% endif %} class="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm">
+            <h3 class="text-base font-semibold text-amber-950">Actual spending ? review group suggestions</h3>
+            <p class="mt-1 mb-3 text-sm text-amber-900">Review how each spending category should be grouped. Choices are saved separately from budget category reviews.</p>
+            <div class="space-y-2">
+                {% for review_row in how_much_review_rows %}
+                <form method="post" action="{% url 'budget:review_category_group' %}" class="flex flex-wrap items-center gap-2 rounded-xl border border-amber-100 bg-white p-3">{% csrf_token %}
+                    <input type="hidden" name="category_name" value="{{ review_row.category_name }}"><input type="hidden" name="side" value="actual"><input type="hidden" name="return_url" value="{{ request.get_full_path }}">
+                    <div class="min-w-40 flex-1"><span class="block text-sm font-semibold text-slate-800">{{ review_row.category_name }}</span><span class="text-xs text-slate-500">{% if review_row.review %}Saved: {{ review_row.review.get_decision_display }}{% if review_row.review.group_name %} ? {{ review_row.review.group_name }}{% endif %}{% elif review_row.suggested_group %}Model suggests {{ review_row.suggested_group }}{% else %}No model suggestion{% endif %}</span></div>
+                    <select name="group_name" class="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm"><option value="">Choose group</option>{% if review_row.suggested_group %}<option value="{{ review_row.suggested_group }}" selected>{{ review_row.suggested_group }} ? model</option>{% endif %}{% for choice in how_much_group_choices %}<option value="{{ choice.label }}" {% if choice.label == review_row.review.group_name %}selected{% endif %}>{{ choice.label }}</option>{% endfor %}</select>
+                    <input name="manual_group" maxlength="100" placeholder="Or add a group" class="w-40 rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                    <button name="decision" value="approved" class="rounded-lg bg-green-600 px-3 py-2 text-xs font-semibold text-white">Approve</button><button name="decision" value="rejected" class="rounded-lg border border-red-300 px-3 py-2 text-xs font-semibold text-red-700">Reject</button><button name="decision" value="manual" class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white">Save group</button>
+                </form>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
         <div class="flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1" role="tablist" aria-label="How Much category groups">
             <button type="button" role="tab" aria-selected="true" data-how-much-tab="all" class="rounded-lg border border-blue-600 bg-white px-3.5 py-2 text-sm font-semibold text-blue-700 shadow-sm">All <span class="ml-1 rounded-full bg-blue-100 px-1.5 py-0.5 text-xs">{{ how_much_groups|length }}</span></button>
             <button type="button" role="tab" aria-selected="false" data-how-much-tab="groups" class="rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-white">Groups <span class="ml-1 rounded-full bg-white px-1.5 py-0.5 text-xs">{{ how_much_tabs.groups }}</span></button>
@@ -1862,6 +1902,22 @@ document.addEventListener('DOMContentLoaded', () => {
             if (show) visibleCount += 1;
         });
         if (howMuchEmpty) howMuchEmpty.classList.toggle('hidden', visibleCount > 0);
+    }));
+    const howMuchReviewTabs = document.querySelectorAll('[data-how-much-review-tab]');
+    const howMuchReviewPanels = document.querySelectorAll('[data-how-much-review-panel]');
+    howMuchReviewTabs.forEach((button) => button.addEventListener('click', () => {
+        const side = button.dataset.howMuchReviewTab;
+        howMuchReviewTabs.forEach((item) => {
+            const active = item === button;
+            item.setAttribute('aria-selected', active ? 'true' : 'false');
+            item.classList.toggle('bg-white', active);
+            item.classList.toggle('text-blue-700', active);
+            item.classList.toggle('border-blue-600', active);
+            item.classList.toggle('shadow-sm', active);
+            item.classList.toggle('border-transparent', !active);
+            item.classList.toggle('text-slate-600', !active);
+        });
+        howMuchReviewPanels.forEach((panel) => { panel.hidden = panel.dataset.howMuchReviewPanel !== side; });
     }));
     const deleteDialog = document.getElementById('delete-category-budget-dialog');
     const deleteName = document.getElementById('delete-category-budget-name');

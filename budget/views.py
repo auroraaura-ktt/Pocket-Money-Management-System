@@ -63,6 +63,7 @@ from budget.models import (
     AuditEvent,
     Balance,
     BudgetCategory,
+    CategoryGroupReview,
     BudgetMonth,
     InputBalance,
     DailyExpense,
@@ -102,6 +103,37 @@ from budget.services.report_export_service import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+@login_required
+@require_POST
+def review_category_group(request):
+    """Save a user's How Much model review for future reports."""
+    if request.user.is_staff:
+        return redirect("budget:admin_dashboard")
+    pocket_user = _current_pocket_user(request)
+    category_name = (request.POST.get("category_name") or "").strip()[:100]
+    side = request.POST.get("side")
+    decision = request.POST.get("decision")
+    group_name = (request.POST.get("group_name") or "").strip()[:100]
+    if decision == "manual":
+        group_name = (request.POST.get("manual_group") or group_name).strip()[:100]
+    if not category_name or side not in {"budget", "actual"} or decision not in {"approved", "rejected", "manual"} or (decision != "rejected" and not group_name):
+        messages.error(request, "Choose a valid category review and group.")
+    else:
+        review = CategoryGroupReview.objects.filter(
+            user=pocket_user, side=side, category_name__iexact=category_name
+        ).first()
+        if review is None:
+            review = CategoryGroupReview(user=pocket_user, side=side, category_name=category_name)
+        review.decision = decision
+        review.group_name = group_name if decision != "rejected" else ""
+        review.save()
+        messages.success(request, "Your category group review was saved for future How Much reports.")
+    return_url = request.POST.get("return_url", "")
+    if return_url.startswith("/") and not return_url.startswith("//"):
+        return redirect(return_url)
+    return redirect("budget:dashboard")
 
 def _main_balance_audit_state(main_balance):
     return {
@@ -3351,6 +3383,9 @@ def dashboard(request):
             summary_report = generate_monthly_report(summary_month.id)
 
     how_much_groups = []
+    how_much_review_rows = []
+    how_much_budget_review_rows = []
+    how_much_group_choices = []
     how_much_totals = {"budget": Decimal("0"), "actual": Decimal("0"), "remaining": Decimal("0")}
     if tab == "how-much" and selected_analysis_months:
         from collections import defaultdict
@@ -3362,16 +3397,33 @@ def dashboard(request):
         # Zero or blank estimates are not planned budgets. Keep those actuals
         # in the unbudgeted view instead of labeling them Over Budget.
         budgets = [budget for budget in budgets if (budget.estimated_amount or Decimal("0")) > 0]
+        category_reviews = {
+            (review.side, review.category_name.casefold()): review
+            for review in CategoryGroupReview.objects.filter(user=pocket_user)
+        }
+
+        def reviewed_group(category_name, side):
+            review = category_reviews.get((side, category_name.casefold()))
+            if review:
+                if review.decision == "rejected":
+                    return None, review
+                return {"group": review.group_name, "confidence": 1.0, "is_confident": True}, review
+            return predict_category_group(category_name), None
+
         budget_groups = []
+        how_much_budget_review_rows = []
         budget_group_predictions = {}
         for budget in budgets:
-            prediction = predict_category_group(budget.name)
+            prediction, review = reviewed_group(budget.name, "budget")
+            if not any(item["category_name"].casefold() == budget.name.casefold() for item in how_much_budget_review_rows):
+                how_much_budget_review_rows.append({"category_name": budget.name, "side": "budget", "suggested_group": prediction["group"] if prediction else "", "review": review})
             group_label = prediction["group"] if prediction else f"__category_{budget.pk}"
             group = next((item for item in budget_groups if item["label"] == group_label), None)
             if group is None:
                 group = {"label": group_label, "budgets": []}
                 budget_groups.append(group)
             group["budgets"].append(budget)
+        how_much_group_choices = [{"label": group["label"]} for group in budget_groups]
         # Aggregate each transaction by its original category and note. Candidate
         # matching is run once per transaction and accepted only when it has a
         # unique strong best budget, so no transaction can be double-counted.
@@ -3379,18 +3431,33 @@ def dashboard(request):
         for row in actual_rows:
             category_name = row.category.name
             row_text = " ".join(part for part in (category_name, row.note or "") if part)
-            prediction = predict_category_group(category_name)
+            prediction, review = reviewed_group(category_name, "actual")
             grouping_name = prediction["group"] if prediction else f"Unclassified: {category_name}"
             group = next((item for item in actual_groups if item["label"] == grouping_name), None)
             if group is None:
-                group = {"label": grouping_name, "name": prediction["group"] if prediction else category_name, "names": set(), "text_parts": [], "text": "", "amount": Decimal("0"), "records": []}
+                group = {"label": grouping_name, "name": prediction["group"] if prediction else category_name, "names": set(), "text_parts": [], "text": "", "amount": Decimal("0"), "records": [], "review_rows": []}
                 actual_groups.append(group)
             group["names"].add(category_name)
+            if not any(item["category_name"].casefold() == category_name.casefold() for item in group["review_rows"]):
+                group["review_rows"].append({"category_name": category_name, "side": "actual", "suggested_group": prediction["group"] if prediction else "", "review": review})
             group["text_parts"].append(row_text)
             group["text"] = " ".join(group["text_parts"])
             group["amount"] += abs(row.amount)
             group["records"].append(row)
         actuals = [{**group, "text": " ".join(group["text_parts"])} for group in actual_groups]
+        how_much_review_rows = [row for actual in actuals for row in actual["review_rows"]]
+        known_group_labels = {item["label"] for item in how_much_group_choices}
+        how_much_group_choices.extend(
+            {"label": actual["label"]}
+            for actual in actuals
+            if actual["label"] not in known_group_labels
+        )
+        known_group_labels.update(item["label"] for item in how_much_group_choices)
+        how_much_group_choices.extend(
+            {"label": review.group_name}
+            for review in CategoryGroupReview.objects.filter(user=pocket_user).exclude(group_name="")
+            if review.group_name not in known_group_labels
+        )
         actual_only_balance = not budgets
         claimed_budget = defaultdict(list)
         unbudgeted = []
@@ -3425,7 +3492,7 @@ def dashboard(request):
                 actual_by_category[record.category.name] += abs(record.amount)
             actual_names = sorted({name for actual, _ in matches for name in actual["names"]})
             title = budget_group["label"]
-            how_much_groups.append({"name": title, "budget_name": ", ".join(item.name for item in group_budgets), "budget_records": [{"name": item.name, "amount": item.estimated_amount or Decimal("0")} for item in group_budgets], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": planned, "actual": amount, "remaining": planned-amount, "percentage": pct, "status": status, "records": matched_records, "match_reason": match_info["reason"] if match_info else "No actual match", "match_evidence": match_info["evidence"] if match_info else ""})
+            how_much_groups.append({"name": title, "budget_name": ", ".join(item.name for item in group_budgets), "budget_records": [{"name": item.name, "amount": item.estimated_amount or Decimal("0")} for item in group_budgets], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": planned, "actual": amount, "remaining": planned-amount, "percentage": pct, "status": status, "records": matched_records, "review_rows": [row for actual, _ in matches for row in actual["review_rows"]], "match_reason": match_info["reason"] if match_info else "No actual match", "match_evidence": match_info["evidence"] if match_info else ""})
         grouped_unbudgeted = []
         for actual, suggestion in unbudgeted:
             group_label = actual["label"]
@@ -3436,6 +3503,7 @@ def dashboard(request):
                 group["text"] = " ".join(group["text_parts"])
                 group["amount"] += actual["amount"]
                 group["records"].extend(actual["records"])
+                group["review_rows"].extend(actual["review_rows"])
                 if not group["suggestion"]:
                     group["suggestion"] = suggestion
             else:
@@ -3452,7 +3520,7 @@ def dashboard(request):
                 actual_by_category[record.category.name] += abs(record.amount)
             actual_names = sorted(actual["names"])
             title = actual["label"]
-            how_much_groups.append({"name": title, "budget_name": "—", "budget_records": [], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": Decimal("0"), "actual": actual["amount"], "remaining": -actual["amount"], "percentage": 0, "status": "Unbudgeted", "is_actual_group": actual_only_balance, "records": actual["records"], "match_reason": "Unbudgeted ML group", "match_evidence": title})
+            how_much_groups.append({"name": title, "budget_name": "—", "budget_records": [], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": Decimal("0"), "actual": actual["amount"], "remaining": -actual["amount"], "percentage": 0, "status": "Unbudgeted", "is_actual_group": actual_only_balance, "records": actual["records"], "review_rows": actual["review_rows"], "match_reason": "Unbudgeted ML group", "match_evidence": title})
 
         # Header totals come directly from the selected budget rows and raw
         # transaction rows, never from the presentation groups. This keeps the
@@ -3568,6 +3636,9 @@ def dashboard(request):
             "summary_month": summary_month,
             "summary_report": summary_report,
             "how_much_groups": how_much_groups,
+            "how_much_review_rows": how_much_review_rows,
+            "how_much_budget_review_rows": how_much_budget_review_rows if tab == "how-much" else [],
+            "how_much_group_choices": how_much_group_choices if tab == "how-much" else [],
             "how_much_totals": how_much_totals,
             "how_much_tabs": how_much_tabs,
             "analysis_month_key": analysis_month_key,
