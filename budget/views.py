@@ -105,6 +105,12 @@ from budget.services.report_export_service import (
 logger = logging.getLogger(__name__)
 
 
+def _database_error_response(exc):
+    """Return a safe 500 response for database failures in CRUD views."""
+    detail = f"Database error: {exc}" if settings.DEBUG else "A database error occurred. Please try again later."
+    return HttpResponse(detail, status=500, content_type="text/plain; charset=utf-8")
+
+
 @login_required
 @require_POST
 def review_category_group(request):
@@ -1127,6 +1133,9 @@ def create_input_balance(request, month_id):
                         money_entry=input_balance,
                         after=_money_entry_audit_state(input_balance),
                     )
+            except DatabaseError as exc:
+                logger.exception("Database failure adding money entry to Main Balance %s", budget_month.id)
+                return _database_error_response(exc)
             except Exception:
                 logger.exception(
                     "Failed to add a money entry to Main Balance %s",
@@ -1191,6 +1200,9 @@ def edit_input_balance(request, input_balance_id):
                             before=before,
                             after=_money_entry_audit_state(saved_entry),
                         )
+            except DatabaseError as exc:
+                logger.exception("Database failure updating money entry %s", input_balance.id)
+                return _database_error_response(exc)
             except Exception:
                 logger.exception("Failed to update money entry %s", input_balance.id)
                 form.add_error(
@@ -1255,6 +1267,9 @@ def delete_input_balance(request, input_balance_id):
                     money_entry_id_snapshot=entry_id,
                     before=before,
                 )
+    except DatabaseError as exc:
+        logger.exception("Database failure deleting money entry %s", input_balance.id)
+        return _database_error_response(exc)
     except Exception:
         logger.exception("Failed to delete money entry %s", input_balance.id)
         messages.error(
@@ -1303,6 +1318,9 @@ def edit_main_balance(request, month_id):
                     before=before,
                     after=_main_balance_audit_state(updated_balance),
                 )
+        except DatabaseError as exc:
+            logger.exception("Database failure updating Main Balance %s", budget_month.pk)
+            return _database_error_response(exc)
         except Exception:
             logger.exception("Failed to update Main Balance %s", budget_month.pk)
             form.add_error(
@@ -1392,6 +1410,9 @@ def delete_main_balance(request, month_id):
                 sub_balances=sub_balances,
                 before=before,
             )
+    except DatabaseError as exc:
+        logger.exception("Database failure deleting Main Balance %s", main_balance_id)
+        return _database_error_response(exc)
     except Exception:
         logger.exception("Failed to delete Main Balance %s", main_balance_id)
         messages.error(

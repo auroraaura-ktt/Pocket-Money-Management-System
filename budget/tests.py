@@ -6,6 +6,8 @@ from io import BytesIO, StringIO
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
+from django.conf import settings
+from django.db import OperationalError
 from django.core.cache import cache
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -439,6 +441,26 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
         )
         create_default_period_categories(self.budget_month)
         self.client.force_login(self.auth_user)
+
+    @patch("budget.views.InputBalance.save", side_effect=OperationalError("database is locked"))
+    def test_database_write_failure_returns_server_error(self, _save):
+        original_count = InputBalance.objects.filter(budget_month=self.budget_month).count()
+        response = self.client.post(
+            reverse("budget:create_input_balance", args=[self.budget_month.pk]),
+            {"category": "Allowance", "amount": "1000", "received_date": "2026-08-01"},
+        )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.content,
+            b"Database error: database is locked"
+            if settings.DEBUG
+            else b"A database error occurred. Please try again later.",
+        )
+        self.assertEqual(
+            InputBalance.objects.filter(budget_month=self.budget_month).count(),
+            original_count,
+        )
 
     def test_summary_defaults_to_the_current_month_main_balance(self):
         today = timezone.localdate()
