@@ -579,7 +579,7 @@ def passkey_registration_verify(request):
             )
         request.session.pop("passkey_registration", None)
         return JsonResponse({"ok": True, "credential": {"id": saved_credential.pk, "name": saved_credential.name}})
-    except IntegrityError:
+    except IntegrityError as exc:
         # A concurrent registration can win the unique-ID insert. Classify
         # that case from the verified credential, not the browser's raw JSON.
         credential_id = locals().get("credential_id")
@@ -594,7 +594,20 @@ def passkey_registration_verify(request):
         if existing:
             return JsonResponse({"error": "This passkey is already registered to another account."}, status=409)
         logger.exception("Passkey registration database save failed")
-        return JsonResponse({"error": "Passkey could not be saved because of a server database error. Please try again."}, status=500)
+        error_message = (
+            f"Passkey database error: {exc}"
+            if settings.DEBUG
+            else "Passkey could not be saved because of a server database error. Please try again."
+        )
+        return JsonResponse({"error": error_message}, status=500)
+    except DatabaseError as exc:
+        logger.exception("Passkey registration database save failed")
+        error_message = (
+            f"Passkey database error: {exc}"
+            if settings.DEBUG
+            else "Passkey could not be saved because of a server database error. Please try again."
+        )
+        return JsonResponse({"error": error_message}, status=500)
     except Exception:
         # A failure after insertion must not leave a credential from a
         # registration the browser was told had failed. Keep existing records.
