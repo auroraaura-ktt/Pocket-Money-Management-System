@@ -178,9 +178,18 @@ PASSKEY_ORIGIN = os.getenv("PASSKEY_ORIGIN", "").strip()
 
 # Optional expense note classifier. Keep the artifact path configurable so
 # deployments can move the model without changing application code.
-PMMS_ML_MODEL_PATH = Path(
-    os.getenv("PMMS_ML_MODEL_PATH", str(BASE_DIR / "pmms_ml_model.pkl"))
-).expanduser()
+def _model_path(env_name, default_name):
+    path = Path(os.getenv(env_name, default_name)).expanduser()
+    return path if path.is_absolute() else BASE_DIR / path
+
+
+PMMS_ML_MODEL_PATH = _model_path("PMMS_ML_MODEL_PATH", "pmms_ml_model.pkl")
+PMMS_GROUPING_MODEL_PATH = _model_path(
+    "PMMS_GROUPING_MODEL_PATH", "pmms_single_group_model_v4.joblib"
+)
+PMMS_GROUPING_CONFIDENCE_THRESHOLD = float(
+    os.getenv("PMMS_GROUPING_CONFIDENCE_THRESHOLD", "0.80")
+)
 
 # Email settings
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"

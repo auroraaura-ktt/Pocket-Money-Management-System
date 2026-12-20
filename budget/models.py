@@ -18,6 +18,7 @@ class PocketUser(models.Model):
         related_name="pocket_user_profile",
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    ai_learning_enabled = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["name"]
@@ -366,6 +367,7 @@ class CategoryGroupReview(models.Model):
     category_name = models.CharField(max_length=100)
     decision = models.CharField(max_length=12, choices=[("approved", "Approved"), ("rejected", "Rejected"), ("manual", "Manual")])
     group_name = models.CharField(max_length=100, blank=True)
+    feedback_text = models.CharField(max_length=255, blank=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -373,6 +375,20 @@ class CategoryGroupReview(models.Model):
 
     def __str__(self):
         return f"{self.category_name}: {self.decision}"
+
+
+class CategoryGroupFeedback(models.Model):
+    """Opt-in confirmed examples kept separately from financial records."""
+
+    user = models.ForeignKey(PocketUser, on_delete=models.CASCADE, related_name="category_group_feedback")
+    side = models.CharField(max_length=10, choices=[("budget", "Budget"), ("actual", "Actual")])
+    category_name = models.CharField(max_length=100)
+    group_name = models.CharField(max_length=100)
+    confirmed_text = models.CharField(max_length=255, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["created_at"])]
 
 
 class DailyExpense(models.Model):

@@ -1,0 +1,166 @@
+{
+  "artifact_version": "candidate-1.0",
+  "approved_mapping_count": 55,
+  "training_rows": 55,
+  "group_distribution": {
+    "Allowance & Pocket Money": 2,
+    "Banking & Financial Services": 1,
+    "Clothing & Accessories": 1,
+    "Daily Food Consumption": 12,
+    "Education": 3,
+    "Food": 13,
+    "Health": 2,
+    "Household / Accessories": 3,
+    "Internet": 2,
+    "Miscellaneous Expenses": 2,
+    "Mixed Expenses": 2,
+    "Mobile & Communication": 4,
+    "Other / Unclassified": 1,
+    "Personal Care": 1,
+    "Printing & Photocopying": 1,
+    "Shopping": 1,
+    "Transportation": 4
+  },
+  "singleton_groups": [
+    "Banking & Financial Services",
+    "Clothing & Accessories",
+    "Other / Unclassified",
+    "Personal Care",
+    "Printing & Photocopying",
+    "Shopping"
+  ],
+  "duplicate_casefold_categories_removed": 0,
+  "cross_validation": {
+    "folds": 2,
+    "evaluated_rows": 49,
+    "excluded_singleton_class_rows": 6,
+    "accuracy": 0.6530612244897959,
+    "balanced_accuracy": 0.6013986013986014,
+    "classification_report": {
+      "Allowance & Pocket Money": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 2.0
+      },
+      "Daily Food Consumption": {
+        "precision": 0.9230769230769231,
+        "recall": 1.0,
+        "f1-score": 0.96,
+        "support": 12.0
+      },
+      "Education": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 3.0
+      },
+      "Food": {
+        "precision": 0.47058823529411764,
+        "recall": 0.6153846153846154,
+        "f1-score": 0.5333333333333333,
+        "support": 13.0
+      },
+      "Health": {
+        "precision": 0.4,
+        "recall": 1.0,
+        "f1-score": 0.5714285714285714,
+        "support": 2.0
+      },
+      "Household / Accessories": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 3.0
+      },
+      "Internet": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 2.0
+      },
+      "Miscellaneous Expenses": {
+        "precision": 0.6666666666666666,
+        "recall": 1.0,
+        "f1-score": 0.8,
+        "support": 2.0
+      },
+      "Mixed Expenses": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1-score": 0.0,
+        "support": 2.0
+      },
+      "Mobile & Communication": {
+        "precision": 1.0,
+        "recall": 0.75,
+        "f1-score": 0.8571428571428571,
+        "support": 4.0
+      },
+      "Transportation": {
+        "precision": 0.25,
+        "recall": 0.25,
+        "f1-score": 0.25,
+        "support": 4.0
+      },
+      "accuracy": 0.6530612244897959,
+      "macro avg": {
+        "precision": 0.519121075003428,
+        "recall": 0.6013986013986014,
+        "f1-score": 0.5429004329004328,
+        "support": 49.0
+      },
+      "weighted avg": {
+        "precision": 0.5781204789608151,
+        "recall": 0.6530612244897959,
+        "f1-score": 0.6045869776482021,
+        "support": 49.0
+      }
+    }
+  },
+  "threshold": 0.8,
+  "ml_predictions_require_review": true,
+  "exact_mapping_regression": {
+    "tested": 55,
+    "passed": 55
+  },
+  "unseen_category_examples": [
+    {
+      "category": "New restaurant lunch",
+      "suggested_group": "Food",
+      "confidence": 0.09230095641549518,
+      "method": "ml",
+      "review_status": "needs_review",
+      "confidence_threshold_met": false
+    },
+    {
+      "category": "New bus fare",
+      "suggested_group": "Mobile & Communication",
+      "confidence": 0.07390400331397178,
+      "method": "ml",
+      "review_status": "needs_review",
+      "confidence_threshold_met": false
+    },
+    {
+      "category": "New internet subscription",
+      "suggested_group": "Miscellaneous Expenses",
+      "confidence": 0.07586619601490582,
+      "method": "ml",
+      "review_status": "needs_review",
+      "confidence_threshold_met": false
+    },
+    {
+      "category": "xyzqv unknown category",
+      "suggested_group": "Food",
+      "confidence": 0.07291451339942127,
+      "method": "ml",
+      "review_status": "needs_review",
+      "confidence_threshold_met": false
+    }
+  ],
+  "candidate_path": "pmms_grouping_candidate.pkl",
+  "limitations": [
+    "Singleton classes cannot be evaluated by stratified cross-validation.",
+    "All ML predictions remain suggestions requiring user review."
+  ]
+}

@@ -5,6 +5,7 @@ import warnings
 from functools import lru_cache
 
 from django.conf import settings
+from budget.services.matching_service import day_range
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +20,7 @@ def _load_model(path: str, modified_at: float):
 
 
 def predict_category_group(category: str, note: str = "") -> dict | None:
-    """Use the existing expense-note ML artifact to choose a group label."""
+    """Use immutable approved mappings, then a candidate classifier for suggestions."""
     text = " ".join(part.strip() for part in (category or "", note or "") if part.strip())
     if not text:
         return None
@@ -32,20 +33,51 @@ def predict_category_group(category: str, note: str = "") -> dict | None:
             # Use those labels directly when the artifact has no estimator.
             for known_category, group in mapping.items():
                 if str(known_category).strip().casefold() == str(category).strip().casefold():
-                    return {"group": str(group), "confidence": 1.0, "is_confident": True}
-            # Keep unknown categories distinct; a shared fallback label would
-            # combine unrelated actuals and budget categories in reports.
+                    return {"group": str(group), "confidence": 1.0, "is_confident": True, "method": "exact", "review_status": "approved"}
+            # Period categories often vary only in punctuation or singular/plural
+            # wording (for example, "Day (16-20)" and approved "Days 16-20").
+            category_range = day_range(category)
+            if category_range:
+                equivalent_groups = {
+                    str(group)
+                    for known_category, group in mapping.items()
+                    if day_range(known_category) == category_range
+                }
+                if len(equivalent_groups) == 1:
+                    return {
+                        "group": equivalent_groups.pop(),
+                        "confidence": 1.0,
+                        "is_confident": True,
+                        "method": "normalized_exact",
+                        "review_status": "approved",
+                    }
+        try:
+            candidate_path = settings.PMMS_GROUPING_MODEL_PATH
+            candidate = _load_model(str(candidate_path), candidate_path.stat().st_mtime)
+        except FileNotFoundError:
+            candidate = artifact
+        mapping = candidate.get("category_mapping", mapping or {})
+        for known_category, group in mapping.items():
+            if str(known_category).strip().casefold() == str(category).strip().casefold():
+                return {"group": str(group), "confidence": 1.0, "is_confident": True, "method": "exact", "review_status": "approved"}
+        model = candidate.get("model")
+        vectorizer = candidate.get("vectorizer")
+        if model is None:
             return None
-        if artifact.get("vectorizer") is None or artifact.get("model") is None:
-            return None
-        vector = artifact["vectorizer"].transform([text])
-        probabilities = artifact["model"].predict_proba(vector)[0]
-        model = artifact["model"]
+        if vectorizer is not None:
+            probabilities = model.predict_proba(vectorizer.transform([text]))[0]
+        else:
+            # v3 artifact packages preprocessing and classifier in one sklearn Pipeline.
+            probabilities = model.predict_proba([text])[0]
         best_index = int(probabilities.argmax())
+        confidence = float(probabilities[best_index])
+        threshold = float(candidate.get("confidence_threshold", settings.PMMS_GROUPING_CONFIDENCE_THRESHOLD))
         return {
             "group": str(model.classes_[best_index]),
-            "confidence": float(probabilities[best_index]),
-            "is_confident": float(probabilities[best_index]) * 100 >= float(artifact.get("confidence_threshold", 0)),
+            "confidence": confidence,
+            "is_confident": confidence >= threshold,
+            "method": "ml",
+            "review_status": "auto_grouped" if confidence >= threshold else "needs_review",
         }
     except FileNotFoundError:
         return None

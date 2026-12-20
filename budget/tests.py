@@ -26,6 +26,8 @@ from budget.models import (
     DailyExpense,
     InputBalance,
     PocketUser,
+    CategoryGroupReview,
+    CategoryGroupFeedback,
     ReportEmailLog,
     SubBalance,
     SubBalanceAllocation,
@@ -36,6 +38,75 @@ from budget.services.audit_service import record_email_audit_event
 from budget.services.category_service import create_default_period_categories
 from budget.services.report_service import generate_monthly_report
 from budget.services.sub_balance_schedule_service import process_sub_balance_schedules
+
+
+class CategoryGroupingUpgradeTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("grouping-user", password="Passw0rd!x")
+        self.profile = PocketUser.objects.create(name="Grouping User", email="grouping@example.com", auth_user=self.user)
+
+    def test_all_approved_mappings_are_preserved_as_exact_results(self):
+        import joblib
+        from budget.services.grouping_model_service import predict_category_group
+
+        mapping = joblib.load(settings.PMMS_ML_MODEL_PATH)["category_mapping"]
+        for name, group in mapping.items():
+            result = predict_category_group(name)
+            self.assertEqual(result["group"], group, name)
+            self.assertEqual(result["method"], "exact", name)
+            self.assertEqual(result["review_status"], "approved", name)
+
+    def test_equivalent_day_range_uses_approved_daily_food_group(self):
+        from budget.services.grouping_model_service import predict_category_group
+
+        result = predict_category_group("Day (16-20)")
+        self.assertEqual(result["group"], "Daily Food Consumption")
+        self.assertEqual(result["method"], "normalized_exact")
+        self.assertEqual(result["review_status"], "approved")
+
+    @override_settings(PMMS_GROUPING_MODEL_PATH=settings.BASE_DIR / "pmms_single_group_model_v4.joblib")
+    def test_unseen_category_is_ml_suggestion_and_requires_review(self):
+        from budget.services.grouping_model_service import predict_category_group
+
+        result = predict_category_group("New restaurant lunch")
+        self.assertIsNotNone(result)
+        self.assertEqual(result["method"], "ml")
+        self.assertEqual(result["review_status"], "needs_review")
+
+    @override_settings(PMMS_GROUPING_MODEL_PATH=settings.BASE_DIR / "pmms_single_group_model_v4.joblib", PMMS_GROUPING_CONFIDENCE_THRESHOLD=0.4)
+    def test_v3_model_auto_groups_only_when_threshold_is_met(self):
+        from budget.services.grouping_model_service import predict_category_group
+
+        result = predict_category_group("New internet subscription")
+        self.assertEqual(result["method"], "ml")
+        self.assertGreaterEqual(result["confidence"], 0.4)
+        self.assertEqual(result["review_status"], "auto_grouped")
+
+    def test_review_feedback_is_recorded_only_when_learning_enabled(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("budget:review_category_group"), {
+            "category_name": "New category", "side": "actual", "decision": "manual",
+            "manual_group": "Food", "return_url": "/dashboard/?tab=how-much",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(CategoryGroupFeedback.objects.count(), 0)
+
+        self.profile.ai_learning_enabled = True
+        self.profile.save(update_fields=["ai_learning_enabled"])
+        self.client.post(reverse("budget:review_category_group"), {
+            "category_name": "New category", "side": "actual", "decision": "manual",
+            "manual_group": "Food", "return_url": "/dashboard/?tab=how-much",
+        })
+        self.assertEqual(CategoryGroupFeedback.objects.count(), 1)
+        feedback = CategoryGroupFeedback.objects.get()
+        self.assertEqual((feedback.category_name, feedback.group_name), ("New category", "Food"))
+
+        self.client.post(reverse("budget:review_category_group"), {
+            "category_name": "New category", "side": "actual", "decision": "manual",
+            "manual_group": "Transportation", "return_url": "/dashboard/?tab=how-much",
+        })
+        self.assertEqual(CategoryGroupFeedback.objects.count(), 1)
+        self.assertEqual(CategoryGroupFeedback.objects.get().group_name, "Transportation")
 
 
 class AutoEmailMiddlewareRetryTests(TestCase):
@@ -2187,6 +2258,28 @@ class DashboardBudgetAndExtraMoneyTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.context["expenses"]), 60)
+
+    def test_how_much_shows_negative_remaining_for_unbudgeted_spending(self):
+        category = self.budget_month.categories.get(period_index=1)
+        category.name = "Day (16-20)"
+        category.estimated_amount = Decimal("0")
+        category.save(update_fields=["name", "estimated_amount"])
+        DailyExpense.objects.create(
+            budget_month=self.budget_month,
+            category=category,
+            expense_date="2026-08-05",
+            amount=Decimal("23300"),
+            note="",
+        )
+
+        response = self.client.get(
+            reverse("budget:dashboard"),
+            {"tab": "how-much", "analysis_month": "2026-08"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Daily Food Consumption")
+        self.assertContains(response, "-23,300 MMK")
 
     def test_expense_month_select_shows_balance_name_and_only_its_totals(self):
         self.budget_month.name = "August Salary"

@@ -124,6 +124,7 @@ def review_category_group(request):
     group_name = (request.POST.get("group_name") or "").strip()[:100]
     if decision == "manual":
         group_name = (request.POST.get("manual_group") or group_name).strip()[:100]
+    feedback_text = (request.POST.get("feedback_text") or "").strip()[:255]
     if not category_name or side not in {"budget", "actual"} or decision not in {"approved", "rejected", "manual"} or (decision != "rejected" and not group_name):
         messages.error(request, "Choose a valid category review and group.")
     else:
@@ -134,7 +135,21 @@ def review_category_group(request):
             review = CategoryGroupReview(user=pocket_user, side=side, category_name=category_name)
         review.decision = decision
         review.group_name = group_name if decision != "rejected" else ""
+        review.feedback_text = feedback_text
         review.save()
+        if decision in {"approved", "manual"} and pocket_user.ai_learning_enabled:
+            from budget.models import CategoryGroupFeedback
+
+            CategoryGroupFeedback.objects.filter(
+                user=pocket_user, side=side, category_name__iexact=category_name
+            ).delete()
+            CategoryGroupFeedback.objects.create(
+                user=pocket_user,
+                side=side,
+                category_name=category_name,
+                group_name=review.group_name,
+                confirmed_text=feedback_text,
+            )
         messages.success(request, "Your category group review was saved for future How Much reports.")
     return_url = request.POST.get("return_url", "")
     if return_url.startswith("/") and not return_url.startswith("//"):
@@ -2267,6 +2282,11 @@ def dashboard(request):
         return redirect("budget:admin_dashboard")
     tab = request.GET.get("tab", "setup")
     pocket_user = _current_pocket_user(request)
+    if request.method == "POST" and request.POST.get("action") == "toggle_ai_learning":
+        pocket_user.ai_learning_enabled = request.POST.get("enabled") == "on"
+        pocket_user.save(update_fields=["ai_learning_enabled"])
+        messages.success(request, "AI learning preference updated.")
+        return redirect("budget:dashboard")
     balance_qs = pocket_user.balances.all()
     month_qs = BudgetMonth.objects.filter(user=pocket_user).select_related(
         "user", "balance"
@@ -3489,7 +3509,7 @@ def dashboard(request):
             if review:
                 if review.decision == "rejected":
                     return None, review
-                return {"group": review.group_name, "confidence": 1.0, "is_confident": True}, review
+                return {"group": review.group_name, "confidence": 1.0, "is_confident": True, "method": "user_review", "review_status": "confirmed"}, review
             return predict_category_group(category_name), None
 
         budget_groups = []
@@ -3497,9 +3517,10 @@ def dashboard(request):
         budget_group_predictions = {}
         for budget in budgets:
             prediction, review = reviewed_group(budget.name, "budget")
+            applied_prediction = prediction if (review or (prediction and (prediction.get("method") in {"exact", "normalized_exact"} or prediction.get("review_status") == "auto_grouped"))) else None
             if not any(item["category_name"].casefold() == budget.name.casefold() for item in how_much_budget_review_rows):
-                how_much_budget_review_rows.append({"category_name": budget.name, "side": "budget", "suggested_group": prediction["group"] if prediction else "", "review": review})
-            group_label = prediction["group"] if prediction else f"__category_{budget.pk}"
+                how_much_budget_review_rows.append({"category_name": budget.name, "side": "budget", "suggested_group": prediction["group"] if prediction else "", "prediction_method": prediction.get("method", "none") if prediction else "none", "confidence_percent": round(prediction.get("confidence", 0) * 100, 1) if prediction else None, "review_status": "confirmed" if review and review.decision != "rejected" else (prediction.get("review_status", "needs_review") if prediction and prediction.get("method") == "ml" else ("unclassified" if not prediction else "approved")), "review": review})
+            group_label = applied_prediction["group"] if applied_prediction else f"__category_{budget.pk}"
             group = next((item for item in budget_groups if item["label"] == group_label), None)
             if group is None:
                 group = {"label": group_label, "budgets": []}
@@ -3514,14 +3535,15 @@ def dashboard(request):
             category_name = row.category.name
             row_text = " ".join(part for part in (category_name, row.note or "") if part)
             prediction, review = reviewed_group(category_name, "actual")
-            grouping_name = prediction["group"] if prediction else f"Unclassified: {category_name}"
+            applied_prediction = prediction if (review or (prediction and (prediction.get("method") in {"exact", "normalized_exact"} or prediction.get("review_status") == "auto_grouped"))) else None
+            grouping_name = applied_prediction["group"] if applied_prediction else f"Unclassified: {category_name}"
             group = next((item for item in actual_groups if item["label"] == grouping_name), None)
             if group is None:
-                group = {"label": grouping_name, "name": prediction["group"] if prediction else category_name, "names": set(), "text_parts": [], "text": "", "amount": Decimal("0"), "records": [], "review_rows": []}
+                group = {"label": grouping_name, "name": applied_prediction["group"] if applied_prediction else category_name, "names": set(), "text_parts": [], "text": "", "amount": Decimal("0"), "records": [], "review_rows": []}
                 actual_groups.append(group)
             group["names"].add(category_name)
             if not any(item["category_name"].casefold() == category_name.casefold() for item in group["review_rows"]):
-                group["review_rows"].append({"category_name": category_name, "side": "actual", "suggested_group": prediction["group"] if prediction else "", "review": review})
+                group["review_rows"].append({"category_name": category_name, "side": "actual", "suggested_group": prediction["group"] if prediction else "", "prediction_method": prediction.get("method", "none") if prediction else "none", "confidence_percent": round(prediction.get("confidence", 0) * 100, 1) if prediction else None, "review_status": "confirmed" if review and review.decision != "rejected" else (prediction.get("review_status", "needs_review") if prediction and prediction.get("method") == "ml" else ("unclassified" if not prediction else "approved")), "review": review})
             group["text_parts"].append(row_text)
             group["text"] = " ".join(group["text_parts"])
             group["amount"] += abs(row.amount)
@@ -3681,6 +3703,7 @@ def dashboard(request):
         "budget/dashboard.html",
         {
             "tab": tab,
+            "pocket_user": pocket_user,
             "balances": balance_qs,
             "balance_form": balance_form,
             "budget_form": budget_form,

@@ -5,7 +5,11 @@
       "src": "api/index.py",
       "use": "@vercel/python",
       "config": {
-        "includeFiles": ["pmms_ml_model.pkl"]
+        "includeFiles": [
+          "pmms_ml_model.pkl",
+          "pmms_single_group_model_v3.joblib",
+          "pmms_single_group_model_v4.joblib"
+        ]
       }
     }
   ],
