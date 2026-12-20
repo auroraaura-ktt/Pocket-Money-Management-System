@@ -106,4 +106,9 @@ urlpatterns = [
         views.categories_for_month,
         name="categories_for_month",
     ),
+    path(
+        "api/suggest-expense-category/",
+        views.suggest_expense_category,
+        name="suggest_expense_category",
+    ),
 ]

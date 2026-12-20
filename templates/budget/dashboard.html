@@ -830,6 +830,7 @@
                     <label class="block text-sm font-medium text-gray-700 mb-2">Notes (optional)</label>
                     {{ expense_form.note }}
                     {% for error in expense_form.note.errors %}<p class="text-red-600 text-sm mt-1">{{ error }}</p>{% endfor %}
+                    <p class="expense-category-suggestion hidden text-xs text-blue-700 mt-1" aria-live="polite"></p>
                 </div>
                 </div>
                 </div>
@@ -923,7 +924,7 @@
         {% endif %}
         <div class="relative mb-4">
         <h3 class="text-lg font-semibold text-gray-900 mb-4 pb-3 border-b border-gray-200">{% if expense_type == 'sub' %}Sub-Balance Actual Money{% else %}All Expenses by Category{% endif %}</h3>
-        <button type="button" id="toggle-expense-records" class="absolute top-0 right-0 mt-2.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-800 hover:bg-blue-100 transition" aria-expanded="true" aria-controls="expense-records-content">
+        <button type="button" id="toggle-expense-records" class="absolute top-0 right-0 mt-2.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-800 hover:bg-blue-100 transition" aria-label="Show / hide expense records" aria-expanded="true" aria-controls="expense-records-content">
             Hide expense records
         </button>
         <div id="expense-records-content" class="pt-4">
@@ -1030,7 +1031,7 @@
     <div class="budget-comparison-card bg-white rounded-xl shadow-sm border border-gray-200 p-6 mt-6 min-w-0 mx-auto" style="width: 100%; max-width: 77rem; margin-left: auto; margin-right: auto;">
         <div class="relative">
             <div class="mb-4 flex justify-end">
-                <button type="button" id="toggle-budget-comparison" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-800 hover:bg-blue-100 transition" aria-expanded="true" aria-controls="budget-comparison-content">
+                <button type="button" id="toggle-budget-comparison" class="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-sm font-semibold text-blue-800 hover:bg-blue-100 transition" aria-label="Show / hide budget comparison" aria-expanded="true" aria-controls="budget-comparison-content">
                     Hide budget comparison
                 </button>
             </div>
@@ -1335,6 +1336,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const expenseTypeInput = document.querySelector('input[name="expense_type"]');
     const manageSubBalanceCategories = document.getElementById('manage-sub-balance-categories');
     const subBalanceDetailUrl = "{% url 'budget:sub_balance_detail' 0 %}";
+    const categorySuggestionUrl = "{% url 'budget:suggest_expense_category' %}";
 
     if (monthSelect && categorySelect) {
         let categories = [];
@@ -1393,6 +1395,66 @@ document.addEventListener('DOMContentLoaded', function() {
                 select.disabled = isSubBalanceMode && !selectedSubBalanceId;
             });
         }
+
+        const expenseRows = document.getElementById('daily-expense-rows');
+        const suggestionTimers = new WeakMap();
+        const suggestionRequests = new WeakMap();
+        if (expenseRows) expenseRows.addEventListener('input', event => {
+            const noteInput = event.target.closest('[name="note"]');
+            if (!noteInput) return;
+            const row = noteInput.closest('.daily-expense-row');
+            const suggestion = row.querySelector('.expense-category-suggestion');
+            window.clearTimeout(suggestionTimers.get(row));
+            suggestionRequests.set(row, (suggestionRequests.get(row) || 0) + 1);
+            const currentRequest = suggestionRequests.get(row);
+            suggestion.classList.add('hidden');
+            const categorySelectForRow = row.querySelector('[name="category"]');
+            if (categorySelectForRow.dataset.mlSuggestedId && categorySelectForRow.value === categorySelectForRow.dataset.mlSuggestedId) {
+                categorySelectForRow.value = '';
+            }
+            delete categorySelectForRow.dataset.mlSuggestedId;
+            const note = noteInput.value.trim();
+            if (note.length < 2 || !monthSelect.value) return;
+            const timer = window.setTimeout(async () => {
+                    const data = new URLSearchParams({
+                        note,
+                        budget_month: monthSelect.value,
+                        sub_balance: subBalanceSelect ? subBalanceSelect.value : '',
+                    });
+                    const csrf = document.querySelector('[name="csrfmiddlewaretoken"]')?.value || '';
+                    try {
+                        const response = await fetch(categorySuggestionUrl, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+                                'X-CSRFToken': csrf,
+                            },
+                            body: data,
+                        });
+                        if (!response.ok) return;
+                        const result = await response.json();
+                        if (currentRequest !== suggestionRequests.get(row) || !result.suggestion) return;
+                        const categorySelectForRow = row.querySelector('[name="category"]');
+                        const categoryName = row.querySelector('[name="category_name"]');
+                        const selectedOption = Array.from(categorySelectForRow.options)
+                            .find(option => String(option.value) === String(result.suggestion.id));
+                        if (selectedOption && !categorySelectForRow.value && !categoryName.value.trim()) {
+                            const confidenceText = result.suggestion.is_confident
+                                ? `${result.suggestion.confidence}% confidence`
+                                : `low confidence (${result.suggestion.confidence}%) — please review`;
+                            suggestion.textContent = `Possible category: ${result.suggestion.category} (${confidenceText})`;
+                            if (result.suggestion.is_confident) {
+                                categorySelectForRow.value = String(result.suggestion.id);
+                                categorySelectForRow.dataset.mlSuggestedId = String(result.suggestion.id);
+                            }
+                            suggestion.classList.remove('hidden');
+                        }
+                    } catch (error) {
+                        console.debug('Expense category suggestion unavailable.', error);
+                    }
+            }, 350);
+            suggestionTimers.set(row, timer);
+        });
 
         async function loadCategories(monthId) {
             if (!monthId) {
@@ -1634,6 +1696,11 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             const categoryName = row.querySelector('[name="category_name"]');
             if (categoryName) categoryName.value = '';
+            const suggestion = row.querySelector('.expense-category-suggestion');
+            if (suggestion) {
+                suggestion.textContent = '';
+                suggestion.classList.add('hidden');
+            }
             const expenseDate = row.querySelector('[name="expense_date"]');
             if (expenseDate) {
                 expenseDate.removeAttribute('id');

@@ -53,6 +53,7 @@ Set these environment variables in the Vercel project:
 - `ALLOWED_HOSTS` — Optional comma-separated custom domains.
 - `CSRF_TRUSTED_ORIGINS` — Optional comma-separated origins, for example `https://your-app.example.com`.
 - `SMTP_*` — Optional email configuration.
+- `PMMS_ML_MODEL_PATH` — Optional path to the expense category model; defaults to `pmms_ml_model.pkl` in the project root.
 
 Deploy from the repository root. Vercel uses `python manage.py collectstatic --noinput` to build static assets and routes requests to the Django WSGI application.
 
@@ -61,6 +62,7 @@ Deploy from the repository root. Vercel uses `python manage.py collectstatic --n
 1. **Dashboard → Setup** — Register a user (name + email) and create a monthly budget with total money
 2. **Dashboard → Budget** — Set estimates for the default 10-day categories (Days 1-10, 11-20, 21-end) and add custom categories (Food, Transport, etc.) with estimates
 3. **Dashboard → Daily Expenses** — Record spending each day under the correct category
+   - When a note matches the bundled model confidently, the app suggests and selects a matching category already configured for that balance.
 4. **Reports** — Select a budget month to view deficit/surplus per category and the full month
 5. **Email Report** — Click the email button on the reports page to send the report to the user
 

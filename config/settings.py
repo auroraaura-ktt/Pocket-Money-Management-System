@@ -176,6 +176,12 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 PASSKEY_RP_ID = os.getenv("PASSKEY_RP_ID", "").strip()
 PASSKEY_ORIGIN = os.getenv("PASSKEY_ORIGIN", "").strip()
 
+# Optional expense note classifier. Keep the artifact path configurable so
+# deployments can move the model without changing application code.
+PMMS_ML_MODEL_PATH = Path(
+    os.getenv("PMMS_ML_MODEL_PATH", str(BASE_DIR / "pmms_ml_model.pkl"))
+).expanduser()
+
 # Email settings
 EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
 EMAIL_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")

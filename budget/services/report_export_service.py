@@ -274,9 +274,9 @@ def build_monthly_report_dataset(main_balances):
     )
     selected_balance_ids = {balance.pk for balance in balances}
     report_title = (
-        "Monthly Report"
+        f"Monthly Financial Report — {month}"
         if selected_balance_ids == month_balance_ids or len(balances) > 1
-        else "Main Balance Report"
+        else f"Main Balance Financial Report — {month}"
     )
     return {
         "month": month,
@@ -457,6 +457,7 @@ def build_report_xlsx(dataset):
     worksheet.merge_cells("B3:F3")
     worksheet.merge_cells("B4:F4")
     worksheet.merge_cells("B5:F5")
+    worksheet.merge_cells("B6:F6")
     worksheet["B1"] = "Pocket Money Management System"
     worksheet["B1"].font = Font(name="Arial", size=16, bold=True, color="092D72")
     worksheet["B2"] = dataset["report_title"]
@@ -465,14 +466,20 @@ def build_report_xlsx(dataset):
     worksheet["B3"].font = Font(name="Arial", size=10, color="385A91")
     worksheet["B4"] = "Main Balances: " + (", ".join(dataset["main_balance_names"]) or "None")
     worksheet["B4"].font = Font(name="Arial", size=10, color="385A91")
-    worksheet["B5"] = "Sub-Balances: " + (", ".join(dataset["sub_balance_names"]) or "None")
+    worksheet["A5"] = "Organization"
+    worksheet["A5"].fill = PatternFill("solid", fgColor="092D72")
+    worksheet["A5"].font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
+    worksheet["B5"] = "Pocket Money Management System"
     worksheet["B5"].font = Font(name="Arial", size=10, color="385A91")
+    worksheet["B6"] = "Sub-Balances: " + (", ".join(dataset["sub_balance_names"]) or "None")
+    worksheet["B6"].font = Font(name="Arial", size=10, color="385A91")
     worksheet.row_dimensions[1].height = 38
     worksheet.row_dimensions[2].height = 23
     worksheet.row_dimensions[3].height = 20
     worksheet.row_dimensions[4].height = 30
-    worksheet.row_dimensions[5].height = 30
-    worksheet.row_dimensions[6].height = 10
+    worksheet.row_dimensions[5].height = 22
+    worksheet.row_dimensions[6].height = 30
+    worksheet.row_dimensions[7].height = 10
     worksheet.column_dimensions["A"].width = 21
 
     logo_path = Path(settings.BASE_DIR) / "static" / "images" / "pmms-logo.jpg"
@@ -481,7 +488,7 @@ def build_report_xlsx(dataset):
     logo.height = 60
     worksheet.add_image(logo, "A1")
 
-    header_row = 7
+    header_row = 8
     header_fill = PatternFill("solid", fgColor="092D72")
     odd_fill = PatternFill("solid", fgColor="F2F7FF")
     even_fill = PatternFill("solid", fgColor="FFFFFF")

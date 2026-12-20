@@ -75,6 +75,7 @@ from budget.models import (
 from budget.services.automated_email_service import (
     send_category_report_email,
 )
+from budget.services.category_prediction_service import predict_expense_category
 from budget.services.category_service import create_default_period_categories
 from budget.services.matching_service import compare_text, day_range, meaningful_tokens, normalized_phrase
 from budget.services.allocation_service import (
@@ -2861,6 +2862,9 @@ def dashboard(request):
             category_id = post_data.get("category_id") or post_data.get("category")
             if category_id:
                 post_data["category"] = category_id
+                selected_category = category_qs.filter(pk=category_id).first()
+                if selected_category and not post_data.get("name"):
+                    post_data["name"] = selected_category.name
             category_update_form = CategoryBudgetUpdateForm(
                 post_data,
                 month_qs=month_qs,
@@ -3161,17 +3165,27 @@ def dashboard(request):
                 if budget_month_obj:
                     create_default_period_categories(budget_month_obj)
             category_names = request.POST.getlist("category_name")
+            category_ids = request.POST.getlist("category")
             amounts = request.POST.getlist("amount")
+            row_count = max(len(category_names), len(category_ids), len(amounts))
+            category_names.extend([""] * (row_count - len(category_names)))
+            category_ids.extend([""] * (row_count - len(category_ids)))
+            amounts.extend([""] * (row_count - len(amounts)))
             shared_data = request.POST.copy()
             shared_data.pop("category_name", None)
             shared_data.pop("category", None)
             shared_data.pop("amount", None)
             saved_entries = []
-            valid_batch = bool(category_names) and len(category_names) == len(amounts)
+            valid_batch = bool(row_count) and len(category_names) == len(amounts)
             if valid_batch:
-                for category_name, amount in zip(category_names, amounts):
+                for category_name, category_id, amount in zip(
+                    category_names, category_ids, amounts
+                ):
                     row_data = shared_data.copy()
-                    row_data["new_category_name"] = category_name.strip()
+                    if category_name.strip():
+                        row_data["new_category_name"] = category_name.strip()
+                    elif category_id.strip():
+                        row_data["category"] = category_id.strip()
                     row_data["amount"] = amount
                     form = UnexpectedMoneyForm(
                         row_data, month_qs=month_qs, category_qs=category_qs
@@ -3229,7 +3243,7 @@ def dashboard(request):
                     budget_month=budget_month,
                     report_type=ReportEmailLog.FINISH,
                 )
-                messages.success(request, f"Main Balance report sent to {pocket_user.email}.")
+                messages.success(request, f"Monthly report sent to {pocket_user.email}.")
             else:
                 messages.error(request, "The report email could not be sent. Please try again later.")
             return redirect(f"{reverse('budget:dashboard')}?tab=expenses&expense_month={budget_month.id}")
@@ -3863,7 +3877,7 @@ def reports(request):
                                 )
                             messages.success(
                                 request,
-                                f"Monthly report sent to {report_owner.email}.",
+                                f"Main Balance report sent to {report_owner.email}.",
                             )
                         else:
                             messages.error(
@@ -4004,5 +4018,40 @@ def categories_for_month(request, month_id):
         {
             "categories": list(categories),
             "sub_balances": list(sub_balances),
+        }
+    )
+
+
+@login_required
+@require_POST
+def suggest_expense_category(request):
+    """Suggest an existing owned category from an expense note."""
+    pocket_user = _current_pocket_user(request)
+    prediction = predict_expense_category(request.POST.get("note", ""))
+    if prediction is None:
+        return JsonResponse({"suggestion": None})
+
+    budget_month = BudgetMonth.objects.filter(
+        pk=request.POST.get("budget_month"), user=pocket_user
+    ).first()
+    if budget_month is None:
+        return JsonResponse({"suggestion": None})
+
+    sub_balance_id = request.POST.get("sub_balance") or None
+    category = BudgetCategory.objects.filter(
+        budget_month=budget_month,
+        sub_balance_id=sub_balance_id,
+        name__iexact=prediction["category"],
+    ).first()
+    if category is None:
+        return JsonResponse({"suggestion": None})
+    return JsonResponse(
+        {
+            "suggestion": {
+                "id": category.id,
+                "category": category.name,
+                "confidence": prediction["confidence"],
+                "is_confident": prediction["is_confident"],
+            }
         }
     )
