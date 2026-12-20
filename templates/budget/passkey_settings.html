@@ -13,6 +13,7 @@
       <button id="add-passkey" type="button" class="passkey-add">Add a passkey</button>
     </div>
     <p id="passkey-status" role="status" aria-live="polite" class="text-sm text-slate-600 mt-3"></p>
+    {% if request.GET.passkey_added %}<p class="text-sm text-emerald-700 mt-2" role="status">Passkey saved. The list below shows passkeys registered to this account.</p>{% endif %}
 
     <h2 class="text-lg font-semibold text-slate-900 mt-8">Registered passkeys</h2>
     {% if passkeys %}
@@ -64,9 +65,9 @@
         response: {attestationObject:encode(response.attestationObject), clientDataJSON:encode(response.clientDataJSON), transports:response.getTransports ? response.getTransports() : []},
         clientExtensionResults: credential.getClientExtensionResults(), authenticatorAttachment: credential.authenticatorAttachment
       };
-      await post('{% url "budget:passkey_registration_verify" %}', registration);
-      status.textContent = 'Passkey added.';
-      window.location.reload();
+      const saved = await post('{% url "budget:passkey_registration_verify" %}', registration);
+      status.textContent = saved.already_registered ? 'This passkey is already listed on your account.' : 'Passkey added. Updating the registered passkeys list…';
+      window.location.assign(window.location.pathname + '?passkey_added=1');
     } catch (error) { status.textContent = error.name === 'NotAllowedError' ? 'Passkey setup was cancelled or blocked by the browser. Try again in Safari or Chrome.' : (error.message || 'Passkey setup failed.'); }
     finally { button.disabled = false; }
   });
