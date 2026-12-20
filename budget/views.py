@@ -76,8 +76,8 @@ from budget.services.automated_email_service import (
     send_category_report_email,
 )
 from budget.services.category_prediction_service import predict_expense_category
+from budget.services.grouping_model_service import predict_category_group
 from budget.services.category_service import create_default_period_categories
-from budget.services.matching_service import compare_text, day_range, meaningful_tokens, normalized_phrase
 from budget.services.allocation_service import (
     allocated_amount_for_entry,
     available_amount_for_entry,
@@ -3363,17 +3363,13 @@ def dashboard(request):
         # in the unbudgeted view instead of labeling them Over Budget.
         budgets = [budget for budget in budgets if (budget.estimated_amount or Decimal("0")) > 0]
         budget_groups = []
+        budget_group_predictions = {}
         for budget in budgets:
-            matches = []
-            for group in budget_groups:
-                result = compare_text(" ".join(item.name for item in group["budgets"]), budget.name)
-                if result and result["confidence"] >= 0.8:
-                    matches.append((result["confidence"], group))
-            matches.sort(key=lambda item: item[0], reverse=True)
-            if matches:
-                group = matches[0][1]
-            else:
-                group = {"budgets": []}
+            prediction = predict_category_group(budget.name)
+            group_label = prediction["group"] if prediction else f"__category_{budget.pk}"
+            group = next((item for item in budget_groups if item["label"] == group_label), None)
+            if group is None:
+                group = {"label": group_label, "budgets": []}
                 budget_groups.append(group)
             group["budgets"].append(budget)
         # Aggregate each transaction by its original category and note. Candidate
@@ -3382,33 +3378,12 @@ def dashboard(request):
         actual_groups = []
         for row in actual_rows:
             category_name = row.category.name
-            category_days = day_range(category_name)
             row_text = " ".join(part for part in (category_name, row.note or "") if part)
-            matching_groups = []
-            for existing in actual_groups:
-                category_matches = []
-                for existing_name in existing["names"]:
-                    # Keep WiFi purpose spending distinct from other fee
-                    # categories such as Public Transportation (Fee + Tanzar).
-                    if ("wifi" in meaningful_tokens(category_name)) != ("wifi" in meaningful_tokens(existing_name)):
-                        continue
-                    existing_days = day_range(existing_name)
-                    if category_days and category_days == existing_days:
-                        category_match = {"confidence": 1.2, "reason": "Same day range", "evidence": f"Days {category_days[0]}-{category_days[1]}"}
-                    else:
-                        category_match = compare_text(existing_name, category_name)
-                    if category_match and category_match["confidence"] >= 0.8 and category_match["reason"] != "Shared word":
-                        category_matches.append(category_match)
-                match = max(category_matches, key=lambda result: result["confidence"]) if category_matches else None
-                # Group by category names. Notes still participate in budget
-                # matching below, but cannot merge separate spending groups.
-                if match:
-                    matching_groups.append((match["confidence"], existing, match))
-            matching_groups.sort(key=lambda item: item[0], reverse=True)
-            if matching_groups:
-                _, group, _ = matching_groups[0]
-            else:
-                group = {"name": category_name, "names": set(), "text_parts": [], "text": "", "amount": Decimal("0"), "records": []}
+            prediction = predict_category_group(category_name)
+            grouping_name = prediction["group"] if prediction else f"Unclassified: {category_name}"
+            group = next((item for item in actual_groups if item["label"] == grouping_name), None)
+            if group is None:
+                group = {"label": grouping_name, "name": prediction["group"] if prediction else category_name, "names": set(), "text_parts": [], "text": "", "amount": Decimal("0"), "records": []}
                 actual_groups.append(group)
             group["names"].add(category_name)
             group["text_parts"].append(row_text)
@@ -3421,26 +3396,17 @@ def dashboard(request):
         unbudgeted = []
         for actual in actuals:
             candidates = []
-            for budget_group in budget_groups:
-                group_budgets = budget_group["budgets"]
-                group_text = " ".join(item.name for item in group_budgets)
-                # A category-level exact/normalized match takes precedence over
-                # incidental phrases found in a long transaction note.
-                actual_category_phrases = {normalized_phrase(name) for name in actual["names"]}
-                exact_budget = next((item for item in group_budgets if normalized_phrase(item.name) and normalized_phrase(item.name) in actual_category_phrases), None)
-                if exact_budget:
-                    result = {"confidence": 2.0, "reason": "Exact category phrase", "evidence": normalized_phrase(exact_budget.name)}
-                else:
-                    result = compare_text(group_text, actual["text"])
-                if result:
-                    candidates.append((result["confidence"], budget_group, result))
-            candidates.sort(key=lambda item: item[0], reverse=True)
-            if candidates and candidates[0][0] >= 0.8:
-                _, budget_group, match = candidates[0]
+            budget_group = next(
+                (group for group in budget_groups if group["label"] == actual["label"]),
+                None,
+            )
+            if budget_group is not None:
+                match = {
+                    "confidence": 1.0,
+                    "reason": "ML category group",
+                    "evidence": actual["label"],
+                }
                 claimed_budget[id(budget_group)].append((actual, match))
-            elif candidates:
-                best = candidates[0]
-                unbudgeted.append((actual, best[2]))
             else:
                 unbudgeted.append((actual, None))
 
@@ -3458,54 +3424,18 @@ def dashboard(request):
             for record in matched_records:
                 actual_by_category[record.category.name] += abs(record.amount)
             actual_names = sorted({name for actual, _ in matches for name in actual["names"]})
-            is_multi_category = len(group_budgets) > 1 or len(actual_names) > 1
-            if not is_multi_category:
-                title = group_budgets[0].name
-            else:
-                all_names = [item.name for item in group_budgets] + actual_names
-                common_words = set(meaningful_tokens(all_names[0])) if all_names else set()
-                for category_name in all_names[1:]:
-                    common_words.intersection_update(meaningful_tokens(category_name))
-                evidence_words = meaningful_tokens(match_info["evidence"]) if match_info else []
-                if len(evidence_words) >= 2 and set(evidence_words).issubset(common_words):
-                    title = " ".join(evidence_words).title()
-                elif common_words:
-                    title = sorted(common_words, key=lambda word: (word != "day", word))[0].title()
-                else:
-                    word_counts = defaultdict(int)
-                    for category_name in all_names:
-                        for word in set(meaningful_tokens(category_name)):
-                            word_counts[word] += 1
-                    shared_candidate = sorted(word_counts.items(), key=lambda item: (-item[1], item[0]))
-                    if shared_candidate and shared_candidate[0][1] >= 2:
-                        title = shared_candidate[0][0].title()
-                    else:
-                        title = "Related"
+            title = budget_group["label"]
             how_much_groups.append({"name": title, "budget_name": ", ".join(item.name for item in group_budgets), "budget_records": [{"name": item.name, "amount": item.estimated_amount or Decimal("0")} for item in group_budgets], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": planned, "actual": amount, "remaining": planned-amount, "percentage": pct, "status": status, "records": matched_records, "match_reason": match_info["reason"] if match_info else "No actual match", "match_evidence": match_info["evidence"] if match_info else ""})
         grouped_unbudgeted = []
         for actual, suggestion in unbudgeted:
-            possible_groups = []
-            for existing in grouped_unbudgeted:
-                category_overlap = any(
-                    normalized_phrase(name) == normalized_phrase(existing_name)
-                    for name in actual["names"]
-                    for existing_name in existing["names"]
-                )
-                match = (
-                    {"confidence": 2.0, "reason": "Exact category phrase", "evidence": next(iter(actual["names"]))}
-                    if category_overlap
-                    else compare_text(existing["text"], actual["text"])
-                )
-                if match and match["confidence"] >= 0.8 and match["reason"] != "Shared word":
-                    possible_groups.append((match["confidence"], existing, match))
-            if possible_groups:
-                _, group, match = max(possible_groups, key=lambda item: item[0])
+            group_label = actual["label"]
+            group = next((item for item in grouped_unbudgeted if item["label"] == group_label), None)
+            if group is not None:
                 group["names"].update(actual["names"])
                 group["text_parts"].extend(actual["text_parts"])
                 group["text"] = " ".join(group["text_parts"])
                 group["amount"] += actual["amount"]
                 group["records"].extend(actual["records"])
-                group["group_title"] = match["evidence"].title()
                 if not group["suggestion"]:
                     group["suggestion"] = suggestion
             else:
@@ -3521,60 +3451,9 @@ def dashboard(request):
             for record in actual["records"]:
                 actual_by_category[record.category.name] += abs(record.amount)
             actual_names = sorted(actual["names"])
-            shared_actual_words = set(meaningful_tokens(actual_names[0])) if actual_names else set()
-            for actual_name in actual_names[1:]:
-                shared_actual_words.intersection_update(meaningful_tokens(actual_name))
-            if actual_only_balance:
-                title = "Unbudget"
-            elif actual.get("group_title") and len(actual_names) > 1:
-                title = actual["group_title"]
-            elif len(actual_names) > 1 and shared_actual_words:
-                title = sorted(shared_actual_words, key=lambda word: (word != "day", word))[0].title()
-            elif len(actual_names) > 1:
-                word_counts = defaultdict(int)
-                for category_name in actual_names:
-                    for word in set(meaningful_tokens(category_name)):
-                        word_counts[word] += 1
-                shared_candidate = sorted(word_counts.items(), key=lambda item: (-item[1], item[0]))
-                title = shared_candidate[0][0].title() if shared_candidate and shared_candidate[0][1] >= 2 else "Related"
-            elif suggestion and suggestion["evidence"]:
-                title = suggestion["evidence"].title()
-            else:
-                title = actual["name"]
-            how_much_groups.append({"name": title, "budget_name": "—", "budget_records": [], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": Decimal("0"), "actual": actual["amount"], "remaining": -actual["amount"], "percentage": 0, "status": "Unbudgeted", "is_actual_group": actual_only_balance, "records": actual["records"], "match_reason": ("Grouped by matching category or note phrases" if actual_only_balance else (suggestion["reason"] if suggestion else "No confident match")), "match_evidence": "" if actual_only_balance else (suggestion["evidence"] if suggestion else "")})
+            title = actual["label"]
+            how_much_groups.append({"name": title, "budget_name": "—", "budget_records": [], "actual_breakdown": [{"name": name, "amount": value} for name, value in sorted(actual_by_category.items())], "actual_names": actual_names, "budget": Decimal("0"), "actual": actual["amount"], "remaining": -actual["amount"], "percentage": 0, "status": "Unbudgeted", "is_actual_group": actual_only_balance, "records": actual["records"], "match_reason": "Unbudgeted ML group", "match_evidence": title})
 
-        # When the selected balances have estimates, put all remaining actual
-        # spend in one Unbudget card while retaining category and record detail.
-        if grouped_unbudgeted:
-            unbudget_cards = [group for group in how_much_groups if group["status"] == "Unbudgeted"]
-            if unbudget_cards:
-                combined_categories = defaultdict(lambda: Decimal("0"))
-                combined_names = set()
-                combined_records = []
-                combined_actual = Decimal("0")
-                for group in unbudget_cards:
-                    combined_actual += group["actual"]
-                    combined_names.update(group["actual_names"])
-                    combined_records.extend(group["records"])
-                    for category in group["actual_breakdown"]:
-                        combined_categories[category["name"]] += category["amount"]
-                how_much_groups = [group for group in how_much_groups if group["status"] != "Unbudgeted"]
-                how_much_groups.append({
-                    "name": "Unbudget",
-                    "budget_name": "—",
-                    "budget_records": [],
-                    "actual_breakdown": [{"name": name, "amount": amount} for name, amount in sorted(combined_categories.items())],
-                    "actual_names": sorted(combined_names),
-                    "budget": Decimal("0"),
-                    "actual": combined_actual,
-                    "remaining": -combined_actual,
-                    "percentage": 0,
-                    "status": "Unbudgeted",
-                    "is_actual_group": actual_only_balance,
-                    "records": combined_records,
-                    "match_reason": "Actual spending without a matching budget",
-                    "match_evidence": "",
-                })
         # Header totals come directly from the selected budget rows and raw
         # transaction rows, never from the presentation groups. This keeps the
         # remaining figure correct when matching combines or relabels groups.

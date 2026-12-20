@@ -1,0 +1,49 @@
+category,group
+Food,Food
+Meal,Food
+Lunch,Food
+Regular Evening Meal,Food
+Lunch for Transportation,Food
+Meal for Whole Day,Food
+Groceries,Food
+Ocean Shopping (အနွေးထည် + အစားအသောက်),Food
+Transport,Transport
+Transportation,Transport
+Public Transportation,Transport
+Public Transportation (Fee + Tanzar),Transport
+Transpotation Fees,Transport
+Bus,Transport
+Phone and Internet,Phone and Internet
+WiFi Bill,Phone and Internet
+Wifi Bill Charges,Phone and Internet
+Wifi Fee,Phone and Internet
+Education,Education
+Student Registration Fees,Education
+Student Card Fee,Education
+Hackathon Paper Fee,Education
+Healthcare,Healthcare
+Medicine,Healthcare
+ဆေးညွှန်းအတိုင်း ဆေးဝယ်ခြင်း,Healthcare
+Shopping,Shopping
+Clothing,Shopping
+Accessories,Shopping
+Accessories Fees for HotPot,Shopping
+Household,Household
+Washing Accessories,Household
+အဆောင် သန့်ရှင်းရေး ကြေး,Household
+Entertainment,Entertainment
+Movies,Entertainment
+Games,Entertainment
+Personal Care,Personal Care
+Toiletries,Personal Care
+Shampoo,Personal Care
+Utilities,Utilities
+Savings,Savings
+Days 1-10,Period allowance
+Day (1-5),Period allowance
+Days (6-10),Period allowance
+Days (11-15),Period allowance
+Days 11-20,Period allowance
+Days 21-end,Period allowance
+Additional Money Spend,Other spending
+Sum (wifi fee + Food [uab cafe + Grab Transporation Fee],Food
