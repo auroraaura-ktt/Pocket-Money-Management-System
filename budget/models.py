@@ -35,6 +35,7 @@ class PasskeyCredential(models.Model):
     credential_id = models.CharField(max_length=1024, unique=True)
     public_key = models.BinaryField()
     sign_count = models.PositiveBigIntegerField(default=0)
+    transports = models.JSONField(default=list, blank=True)
     name = models.CharField(max_length=100, default="Passkey")
     created_at = models.DateTimeField(auto_now_add=True)
 

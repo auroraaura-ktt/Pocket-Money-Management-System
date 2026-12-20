@@ -575,6 +575,7 @@ def passkey_registration_verify(request):
                 credential_id=credential_id,
                 public_key=verified.credential_public_key,
                 sign_count=verified.sign_count,
+                transports=(credential_data.get("response", {}).get("transports") or []),
                 name=pending.get("name") or "Passkey",
             )
         request.session.pop("passkey_registration", None)

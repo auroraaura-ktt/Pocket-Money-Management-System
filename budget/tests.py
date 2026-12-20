@@ -86,7 +86,6 @@ class AuthenticationAuditTests(TestCase):
         self.assertEqual(event.object_type, "authentication")
         self.assertEqual(event.after, {"status": "authenticated"})
         self.assertTrue(timezone.is_aware(event.created_at))
-
         history = self.client.get(reverse("budget:audit_history"))
         self.assertContains(history, "User Login")
         self.assertContains(history, "Auth Audit User logged in")
@@ -95,6 +94,16 @@ class AuthenticationAuditTests(TestCase):
             date_format(timezone.localtime(event.created_at), "j M Y · g:i A"),
         )
 
+    def test_passkey_credentials_default_to_empty_transports(self):
+        from budget.models import PasskeyCredential
+
+        credential = PasskeyCredential.objects.create(
+            user=self.user,
+            credential_id="test-credential-transports",
+            public_key=b"test-public-key",
+        )
+
+        self.assertEqual(credential.transports, [])
     def test_audit_history_uses_yangon_time_for_display_and_date_filters(self):
         timestamp = timezone.make_aware(
             datetime(2026, 12, 16, 20, 0),
