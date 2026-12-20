@@ -454,7 +454,11 @@ def _passkey_relying_party(request):
     # Bind the ceremony to the host the user's browser actually opened. A
     # fixed PASSKEY_ORIGIN breaks registration on Vercel preview/custom URLs.
     host = request.get_host().split(":", 1)[0].rstrip(".").lower()
-    origin = f"{request.scheme}://{request.get_host()}"
+    # Reverse proxies may report the internal scheme unless configured. Prefer
+    # the explicit passkey origin when it matches this request's host.
+    request_origin = f"{request.scheme}://{request.get_host()}"
+    configured_origin = (settings.PASSKEY_ORIGIN or "").strip().rstrip("/")
+    origin = request_origin
     configured_rp_id = (settings.PASSKEY_RP_ID or "").strip().rstrip(".").lower()
     if configured_rp_id and (
         host == configured_rp_id or host.endswith("." + configured_rp_id)
@@ -464,6 +468,13 @@ def _passkey_relying_party(request):
         # A configured production RP ID must not be used for unrelated preview
         # hosts; WebAuthn requires the RP ID to match the current origin.
         rp_id = host
+    if configured_origin:
+        from urllib.parse import urlsplit
+
+        parsed_origin = urlsplit(configured_origin)
+        configured_host = (parsed_origin.hostname or "").rstrip(".").lower()
+        if parsed_origin.scheme in ("http", "https") and configured_host == host:
+            origin = configured_origin
     return rp_id, origin
 
 
@@ -528,7 +539,7 @@ def passkey_registration_options(request):
 @login_required
 @require_POST
 def passkey_registration_verify(request):
-    pending = request.session.pop("passkey_registration", None)
+    pending = request.session.get("passkey_registration")
     if not pending:
         return JsonResponse({"error": "Passkey setup expired. Please try again."}, status=400)
     try:
@@ -547,7 +558,12 @@ def passkey_registration_verify(request):
             sign_count=verified.sign_count,
             name=pending.get("name") or "Passkey",
         )
+        request.session.pop("passkey_registration", None)
         return JsonResponse({"ok": True})
+    except IntegrityError:
+        # A credential may already have been registered on another attempt.
+        request.session.pop("passkey_registration", None)
+        return JsonResponse({"error": "This passkey is already registered. Refresh the page and try another device."}, status=409)
     except Exception:
         logger.exception("Passkey registration verification failed")
         return JsonResponse({"error": "Passkey could not be saved. Please try again."}, status=400)
