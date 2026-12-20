@@ -5,7 +5,7 @@ import json
 import re
 from datetime import date, timedelta
 from decimal import Decimal
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model, login, logout, update_session_auth_hash
@@ -451,20 +451,20 @@ def login_view(request):
 
 
 def _passkey_relying_party(request):
-    origin = settings.PASSKEY_ORIGIN or f"{request.scheme}://{request.get_host()}"
-    parsed_origin = urlsplit(origin)
-    if (
-        parsed_origin.scheme not in ("https", "http")
-        or not parsed_origin.hostname
-        or parsed_origin.path not in ("", "/")
-        or parsed_origin.query
-        or parsed_origin.fragment
-        or parsed_origin.username
-        or parsed_origin.password
+    # Bind the ceremony to the host the user's browser actually opened. A
+    # fixed PASSKEY_ORIGIN breaks registration on Vercel preview/custom URLs.
+    host = request.get_host().split(":", 1)[0].rstrip(".").lower()
+    origin = f"{request.scheme}://{request.get_host()}"
+    configured_rp_id = (settings.PASSKEY_RP_ID or "").strip().rstrip(".").lower()
+    if configured_rp_id and (
+        host == configured_rp_id or host.endswith("." + configured_rp_id)
     ):
-        raise ValueError("PASSKEY_ORIGIN must be a valid HTTP(S) origin.")
-    rp_id = settings.PASSKEY_RP_ID or parsed_origin.hostname
-    return rp_id, origin.rstrip("/")
+        rp_id = configured_rp_id
+    else:
+        # A configured production RP ID must not be used for unrelated preview
+        # hosts; WebAuthn requires the RP ID to match the current origin.
+        rp_id = host
+    return rp_id, origin
 
 
 def _passkey_options_response(options):

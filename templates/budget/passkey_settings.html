@@ -34,17 +34,17 @@
 (() => {
   const button = document.getElementById('add-passkey');
   const status = document.getElementById('passkey-status');
-  if (!window.PublicKeyCredential || !navigator.credentials) {
+  if (!window.isSecureContext || !window.PublicKeyCredential || !navigator.credentials) {
     button.disabled = true;
-    status.textContent = 'Passkeys are not supported by this browser.';
+    status.textContent = !window.isSecureContext ? 'Passkeys require a secure HTTPS page. Open this site in your phone browser using its HTTPS address.' : 'Passkeys are not supported in this browser. Try Safari or Chrome instead of an in-app browser.';
     return;
   }
-  const decode = value => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const decode = value => { const encoded = value.replace(/-/g, '+').replace(/_/g, '/'); return Uint8Array.from(atob(encoded + '='.repeat((4 - encoded.length % 4) % 4)), c => c.charCodeAt(0)); };
   const encode = value => btoa(String.fromCharCode(...new Uint8Array(value))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
   const csrf = () => document.querySelector('#csrf-form [name=csrfmiddlewaretoken]').value;
   const post = async (url, body) => {
     const response = await fetch(url, {method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':csrf()}, body:JSON.stringify(body)});
-    const result = await response.json();
+    const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Passkey setup failed.');
     return result;
   };
@@ -67,7 +67,7 @@
       await post('{% url "budget:passkey_registration_verify" %}', registration);
       status.textContent = 'Passkey added.';
       window.location.reload();
-    } catch (error) { status.textContent = error.message || 'Passkey setup failed.'; }
+    } catch (error) { status.textContent = error.name === 'NotAllowedError' ? 'Passkey setup was cancelled or blocked by the browser. Try again in Safari or Chrome.' : (error.message || 'Passkey setup failed.'); }
     finally { button.disabled = false; }
   });
 })();
