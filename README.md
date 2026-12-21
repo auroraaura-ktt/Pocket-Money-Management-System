@@ -53,9 +53,8 @@ Set these environment variables in the Vercel project:
 - `ALLOWED_HOSTS` — Optional comma-separated custom domains.
 - `CSRF_TRUSTED_ORIGINS` — Optional comma-separated origins, for example `https://your-app.example.com`.
 - `SMTP_*` — Optional email configuration.
-- `PMMS_ML_MODEL_PATH` — Optional path to the expense category model; defaults to `pmms_ml_model.pkl` in the project root.
-- `PMMS_GROUPING_MODEL_PATH` — Category grouping model path; defaults to `pmms_single_group_model_v4.joblib` in the project root. Relative paths are resolved from the project root.
-- `PMMS_GROUPING_CONFIDENCE_THRESHOLD` — Confidence required for automatic grouping; defaults to `0.80`. Lower-confidence suggestions require review.
+- `PMMS_GROUPING_MODEL_PATH` — Category grouping model path; defaults to `pmms_single_group_model_v15.joblib` in the project root. Relative paths are resolved from the project root.
+- `PMMS_GROUPING_CONFIDENCE_THRESHOLD` — Confidence required for automatic grouping; defaults to `0.50`. Lower-confidence suggestions require review.
 
 The grouping artifact is packaged for Vercel by `vercel.json`. It was saved with scikit-learn 1.6.1, matching the pinned version in `requirements.txt`; use that dependency version locally and in deployment for consistent model loading.
 

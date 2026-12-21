@@ -183,12 +183,11 @@ def _model_path(env_name, default_name):
     return path if path.is_absolute() else BASE_DIR / path
 
 
-PMMS_ML_MODEL_PATH = _model_path("PMMS_ML_MODEL_PATH", "pmms_ml_model.pkl")
 PMMS_GROUPING_MODEL_PATH = _model_path(
-    "PMMS_GROUPING_MODEL_PATH", "pmms_single_group_model_v4.joblib"
+    "PMMS_GROUPING_MODEL_PATH", "pmms_single_group_model_v15.joblib"
 )
 PMMS_GROUPING_CONFIDENCE_THRESHOLD = float(
-    os.getenv("PMMS_GROUPING_CONFIDENCE_THRESHOLD", "0.80")
+    os.getenv("PMMS_GROUPING_CONFIDENCE_THRESHOLD", "0.50")
 )
 
 # Email settings

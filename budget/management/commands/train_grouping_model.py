@@ -39,7 +39,7 @@ class Command(BaseCommand):
         if not rows or not required.issubset(rows[0]):
             raise CommandError("CSV needs category,group columns and labeled rows.")
 
-        artifact = joblib.load(settings.PMMS_ML_MODEL_PATH)
+        artifact = joblib.load(settings.PMMS_GROUPING_MODEL_PATH)
         approved = artifact.get("category_mapping", {})
         seen = {}
         categories, labels, sources = [], [], []

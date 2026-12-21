@@ -28,20 +28,22 @@ def predict_expense_category(note: str) -> dict | None:
     if not note:
         return None
 
-    path = settings.PMMS_ML_MODEL_PATH
+    path = settings.PMMS_GROUPING_MODEL_PATH
     try:
         modified_at = path.stat().st_mtime
         artifact = _load_artifact(str(path), modified_at)
-        vectorizer = artifact.get("vectorizer")
         classifier = artifact.get("model")
-        if vectorizer is None or classifier is None:
-            # Metadata-only artifacts still provide canonical category names,
-            # but cannot classify free-form notes.
+        if classifier is None:
             return None
-        confidence_threshold = float(artifact.get("confidence_threshold", 0))
-        probabilities = classifier.predict_proba(vectorizer.transform([note]))[0]
+        vectorizer = artifact.get("vectorizer")
+        probabilities = (
+            classifier.predict_proba(vectorizer.transform([note]))[0]
+            if vectorizer is not None
+            else classifier.predict_proba([note])[0]
+        )
         best_index = int(probabilities.argmax())
         confidence = float(probabilities[best_index]) * 100
+        confidence_threshold = float(settings.PMMS_GROUPING_CONFIDENCE_THRESHOLD) * 100
         return {
             "category": str(classifier.classes_[best_index]),
             "confidence": round(confidence, 1),

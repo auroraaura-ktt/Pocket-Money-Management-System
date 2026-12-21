@@ -46,10 +46,15 @@ class CategoryGroupingUpgradeTests(TestCase):
         self.profile = PocketUser.objects.create(name="Grouping User", email="grouping@example.com", auth_user=self.user)
 
     def test_all_approved_mappings_are_preserved_as_exact_results(self):
-        import joblib
         from budget.services.grouping_model_service import predict_category_group
 
-        mapping = joblib.load(settings.PMMS_ML_MODEL_PATH)["category_mapping"]
+        mapping = {}
+        with (settings.BASE_DIR / "grouping_training.csv").open(encoding="utf-8-sig", newline="") as handle:
+            mapping = {
+                row["category"]: row["group"]
+                for row in csv.DictReader(handle)
+                if row.get("approved", "").strip().casefold() == "true"
+            }
         for name, group in mapping.items():
             result = predict_category_group(name)
             self.assertEqual(result["group"], group, name)
@@ -64,7 +69,7 @@ class CategoryGroupingUpgradeTests(TestCase):
         self.assertEqual(result["method"], "normalized_exact")
         self.assertEqual(result["review_status"], "approved")
 
-    @override_settings(PMMS_GROUPING_MODEL_PATH=settings.BASE_DIR / "pmms_single_group_model_v4.joblib")
+    @override_settings(PMMS_GROUPING_MODEL_PATH=settings.BASE_DIR / "pmms_single_group_model_v15.joblib")
     def test_unseen_category_is_ml_suggestion_and_requires_review(self):
         from budget.services.grouping_model_service import predict_category_group
 
@@ -73,7 +78,7 @@ class CategoryGroupingUpgradeTests(TestCase):
         self.assertEqual(result["method"], "ml")
         self.assertEqual(result["review_status"], "needs_review")
 
-    @override_settings(PMMS_GROUPING_MODEL_PATH=settings.BASE_DIR / "pmms_single_group_model_v4.joblib", PMMS_GROUPING_CONFIDENCE_THRESHOLD=0.4)
+    @override_settings(PMMS_GROUPING_MODEL_PATH=settings.BASE_DIR / "pmms_single_group_model_v15.joblib", PMMS_GROUPING_CONFIDENCE_THRESHOLD=0.4)
     def test_v3_model_auto_groups_only_when_threshold_is_met(self):
         from budget.services.grouping_model_service import predict_category_group
 
